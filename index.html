@@ -3094,6 +3094,7 @@ function daySnapshot(D) {
     date: D.d, isToday: D.d === today(), target_cal: target ?? S.settings.target, goal: S.settings.goal,
     logged_cal: dv.cal ?? 0, protein_g: dv.p ?? 0, carbs_g: dv.c ?? 0, fat_g: dv.f ?? 0, protein_goal_g: (() => { try { return Math.round(S.settings.protein * (compute().trend ?? S.settings.fallbackBw)); } catch { return null; } })(),
     meals: (e.meals || []).map((m, i) => ({ i, name: m.name, cal: m.cal, p: m.p, c: m.c, f: m.f })),
+    after_drinking_cal: dv.after || 0, after_drinking_note: dv.after ? (e.afterNote || null) : null,
     drinks: { standard_drinks: dv.alcN, cal: dv.alcCal, described: (e.alc?.custom || []).map(x => x.name), counters: Object.fromEntries(Object.keys(DRINKS).filter(k => e.alc?.[k]).map(k => [DRINKS[k][0], e.alc[k]])) },
     weight_lb: e.w ?? null, mood: e.mood ?? null, workout: e.lift ?? null, sleep_h: e.sleep ?? null, recovery_1to5: e.rec ?? null, bloated: e.bloat ?? null, steps: e.steps ?? null, cardio_min: e.cardio ?? null, cardio_mi: e.cardioMi ?? null, waist_in: e.waist ?? null, last_meal: e.meal ?? null, notes: e.notes ?? null,
   };
@@ -3113,7 +3114,7 @@ function chatTools(D, did) {
     { name: "log_drink", description: "Add an alcoholic drink. cal is total calories (count the mixer: diet/zero sodas and soda water are ~0), n is US standard drinks (a double = 2). For several identical drinks, log once with totals and the count in the name.",
       inputSchema: { type: "object", properties: { name: { type: "string" }, cal: { type: "number" }, n: { type: "number" } }, required: ["name", "cal", "n"] },
       execute: ({ name, cal, n }) => { D.e.alc = { ...(D.e.alc || {}) }; const x = { name: String(name).slice(0, 60), cal: Math.round(+cal || 0), n: f1n(+n || 1) }; D.e.alc.custom = [...(D.e.alc.custom || []), x]; delete D.e.drinks; did.push(`+ ${x.name} · ${f0(x.cal)} cal`); return { ok: true, day: daySnapshot(D) }; } },
-    { name: "set_day", description: "Set daily check-in fields the user mentions. Only include fields they told you. weight_lb is the morning weigh-in. ate_after_drinking with after_cal for food eaten after drinking. note is appended to the day's notes (use for workouts, mood, how they felt).",
+    { name: "set_day", description: "Set daily check-in fields the user mentions. Only include fields they told you. weight_lb is the morning weigh-in. ate_after_drinking with after_cal only when the user gives a calorie number for food after drinking that is NOT logged with log_food (never both, that counts it twice). after_drinking_cal in the day snapshot counts toward the total; set ate_after_drinking false to remove it. note is appended to the day's notes (use for workouts, mood, how they felt).",
       inputSchema: { type: "object", properties: { weight_lb: { type: "number" }, sleep_h: { type: "number" }, recovery_1to5: { type: "integer" }, bloated: { type: "boolean" }, steps: { type: "integer" }, cardio_min: { type: "integer" }, cardio_mi: { type: "number", description: "Cardio distance in miles, e.g. incline treadmill walks. Use this when they give miles." }, waist_in: { type: "number" }, last_meal: { type: "string", description: "24h HH:MM" }, ate_after_drinking: { type: "boolean" }, after_cal: { type: "number" }, note: { type: "string" }, workout: { type: "string", description: "The session they trained that day. Use one of these names when it fits: " + liftChoices().join(", ") } } },
       execute: a => {
         const set = (k, v, lab) => { if (v == null || v === "") return; D.e[k] = v; did.push(lab); };
@@ -3126,7 +3127,7 @@ function chatTools(D, did) {
         set("cardioMi", a.cardio_mi, a.cardio_mi != null && `Cardio ${a.cardio_mi} mi`);
         set("waist", a.waist_in, a.waist_in != null && `Waist ${a.waist_in} in`);
         if (a.last_meal && /^\d{1,2}:\d{2}$/.test(a.last_meal)) set("meal", a.last_meal.padStart(5, "0"), `Last meal ${a.last_meal}`);
-        if (a.ate_after_drinking != null) { D.e.ateAfter = a.ate_after_drinking ? "Y" : "N"; if (a.ate_after_drinking && a.after_cal != null) D.e.afterCal = Math.round(a.after_cal); did.push(a.ate_after_drinking ? `Ate after drinking${a.after_cal != null ? ` · ${f0(a.after_cal)} cal` : ""}` : "Didn't eat after drinking"); }
+        if (a.ate_after_drinking != null) { D.e.ateAfter = a.ate_after_drinking ? "Y" : "N"; if (!a.ate_after_drinking) { delete D.e.afterCal; delete D.e.afterNote; } if (a.ate_after_drinking && a.after_cal != null) D.e.afterCal = Math.round(a.after_cal); did.push(a.ate_after_drinking ? `Ate after drinking${a.after_cal != null ? ` · ${f0(a.after_cal)} cal` : ""}` : "Didn't eat after drinking"); }
         if (a.workout) { const w = String(a.workout).slice(0, 40); D.e.lift = liftChoices().find(x => x.toLowerCase() === w.toLowerCase()) || w; did.push(`Workout: ${D.e.lift}`); }
         if (a.note) { D.e.notes = [D.e.notes, String(a.note).slice(0, 300)].filter(Boolean).join(" · "); did.push("Note added"); }
         return { ok: true, day: daySnapshot(D) };
@@ -3804,15 +3805,22 @@ function microLine(dv, tgt) {
   return `<div class="micros">${cell("fib", "Fiber", "g", fibGoal, "goal")}${cell("na", "Sodium", "mg", 2300, "cap")}${cell("sug", "Sugar", "g", 0, "")}${cell("sat", "Sat fat", "g", satCap, "cap")}</div>
     ${dv.microN < dv.mealN ? `<div class="scorecap">Micros from ${dv.microN} of ${dv.mealN} foods. Some restaurant menus and typed totals don't list them.</div>` : ""}`;
 }
+// "Food after drinking" is a separate number from the food list. Show it whenever it counts, and let it be removed in one tap.
+function afterChip(dv, e) {
+  if (!(dv.after > 0)) return "";
+  return `<span>After drinking <button type="button" class="linkbtn" data-tile="drinks" title="${esc(e.afterNote || "Food eaten after drinking")}"><b>${f0(dv.after)}</b></button> <button type="button" class="linkbtn" data-clearafter aria-label="Remove after-drinking calories">×</button></span>`;
+}
+function clearAfter(D) { D.e.ateAfter = "N"; delete D.e.afterCal; delete D.e.afterNote; }
+document.addEventListener("click", ev => { if (!ev.target.closest("[data-clearafter]")) return; ev.stopPropagation(); const D = draft(); const n = derive(D.e).after; clearAfter(D); autosave(); toast(`Removed ${f0(n)} after-drinking calories`); render(); }, true);
 function todayBox() {
   const D = draft(), dv = derive(D.e), st = S.settings;
   let sk = 0; try { sk = streaks().log.cur; } catch {}
   if (D.d !== today()) return `<div class="dayhero"><div><div class="label">Logged for this day</div><div class="jersey">${f0(dv.cal ?? 0)}</div></div></div>
-    <div class="daysub"><span>Food <b>${f0(dv.food)}</b></span><span>Alcohol <b>${f0(dv.alcCal)}</b></span><span>After drinking <b>${f0(dv.after)}</b></span><span>${f0(dv.p ?? 0)}p ${f0(dv.c ?? 0)}c ${f0(dv.f ?? 0)}f</span></div>`;
+    <div class="daysub"><span>Food <b>${f0(dv.food)}</b></span><span>Alcohol <b>${f0(dv.alcCal)}</b></span>${afterChip(dv, D.e)}<span>${f0(dv.p ?? 0)}p ${f0(dv.c ?? 0)}c ${f0(dv.f ?? 0)}f</span></div>`;
   const w = weekPlan(compute()), left = w.todayTarget - (dv.cal ?? 0);
   return `${eventHtml()}<div class="dayhero"><div><div class="label">${left >= 0 ? "Left today" : "Above target"}</div><div class="jersey">${f0(Math.abs(left))}</div></div>
       <div class="streakbox" title="Days you've logged this month. Missing a day never resets it."><b>${monthLogged()}</b><span>This month</span></div></div>
-    <div class="daysub"><span>Good day <b>${f0(goodRange(w.todayTarget)[0])}–${f0(goodRange(w.todayTarget)[1])}</b></span><span>Logged <b>${f0(dv.cal ?? 0)}</b></span>${dv.alcCal ? `<span>Alcohol <b>${f0(dv.alcCal)}</b></span>` : ""}</div>
+    <div class="daysub"><span>Good day <b>${f0(goodRange(w.todayTarget)[0])}–${f0(goodRange(w.todayTarget)[1])}</b></span><span>Logged <b>${f0(dv.cal ?? 0)}</b></span>${dv.alcCal ? `<span>Alcohol <b>${f0(dv.alcCal)}</b></span>` : ""}${afterChip(dv, D.e)}</div>
     ${w.todayPlan ? `<p class="plannote"><b>${esc(w.todayPlan.label || "Big night")} today.</b> ${f0(w.todayPlan.extra)} extra calories are banked for it, so enjoy it.</p>` : w.bank ? `<p class="plannote">Banking about <b>${f0(w.bankPerDay)}</b> today for ${esc(w.plans[0].label || "your big night")} ${esc(WDN(w.plans[0].d))}.</p>` : ""}
     ${travelOn() ? `<p class="plannote"><b>Travel mode.</b> Rough logs are plenty, and the scale can wait until you're home.</p>` : ""}
     ${w.carry ? `<p class="plannote">Last week ran about ${f0(w.carryOver)} over, so this week is about ${f0(w.carry / 7)} a day lighter. Spread out, so it's easy.</p>` : ""}
@@ -4474,7 +4482,7 @@ function tilesHtml(d, e, dv, F) {
   const T = [["checkin", "t-y", "Check-in", st.weighOff ? (e.mood || "How are you?") : e.w != null ? `${f1(e.w)}` : "–", st.weighOff ? "mood & sleep" : e.w != null ? "lb this morning" : "tap to weigh in"],
     e.whoop?.rec != null ? ["recovery", "t-g", "Recovery", `${e.whoop.rec}%`, "Whoop recovery"] : ["recovery", "t-g", "Recovery", `${rc.score}`, rc.label],
     ["food", "t-o", "Food", `${f0(dv.food ?? 0)}`, meals.length ? `cal · ${meals.length} item${meals.length === 1 ? "" : "s"}` : "cal so far"],
-    F.drinks && ["drinks", "t-y", "Drinks", `${f1n(dv.alcN || 0)}`, dv.alcN ? `${f0(dv.alcCal)} cal` : "none yet"],
+    F.drinks && ["drinks", "t-y", "Drinks", `${f1n(dv.alcN || 0)}`, dv.alcN || dv.after ? `${f0(dv.alcCal)} cal${dv.after ? ` + ${f0(dv.after)} after` : ""}` : "none yet"],
     (F.steps || F.cardio || F.waist || F.meal || F.bloat) && ["more", "t-g", "Activity", e.steps != null ? f0(e.steps) : "–", e.steps != null ? "steps" : "steps & cardio"],
     F.notes && ["notes", "t-o", "Notes", e.notes ? "1" : "+", e.notes ? "note" : "add one"]].filter(Boolean);
   return `<div class="tiles" role="tablist" aria-label="Today's sections">${T.map(([k, c, l, v, sub]) => `<button type="button" class="tile ${c}" data-tile="${k}" role="tab" aria-selected="${S.tile === k}"><span>${l}</span><b>${esc(v)}</b><small>${esc(sub)}</small></button>`).join("")}</div>`;
