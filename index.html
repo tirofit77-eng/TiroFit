@@ -437,6 +437,13 @@ ol.picks .pn { display: grid; gap: 2px; min-width: 0 } ol.picks .pn b { font-siz
 .mic span { font: 600 9px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--muted) }
 .mic b { font: 600 13px var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere } .mic b small { color: var(--muted); font-weight: 500; font-size: 10px }
 .mic.hit { box-shadow: inset 0 -2px 0 var(--p-green) } .mic.over { box-shadow: inset 0 -2px 0 var(--p-red) }
+.vitbox { min-width: 0; overflow: hidden; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2) }
+.vitbox summary { cursor: pointer; font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); display: flex; gap: 8px; align-items: center }
+.vitbox summary small { font-weight: 500; text-transform: none; letter-spacing: 0 } .vitbox .vlow { margin-left: auto; color: var(--p-red); text-transform: none; letter-spacing: 0 }
+.vrow { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; align-items: center; margin-top: 8px; font-size: 12px; min-width: 0 }
+.vrow i { grid-column: 1 / -1; grid-row: 2 } .vrow span { justify-self: start } .vrow em { justify-self: end; text-align: right }
+.vrow i { height: 6px; border-radius: 3px; background: var(--line, rgba(127,127,127,.2)); overflow: hidden } .vrow i b { display: block; height: 100%; background: var(--muted) }
+.vrow.ok i b { background: var(--p-green) } .vrow.lo i b { background: var(--p-red) } .vrow em { font: 500 11px var(--mono); font-style: normal; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums }
 @media (max-width: 360px) { .micros { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 .dayhero { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end }
 .dayhero .jersey { font-size: 72px; margin-top: 4px }
@@ -1262,7 +1269,8 @@ function derive(e) {
   const micro = {}, withMicro = meals.filter(m => MICROS.some(([k]) => num(m[k]) != null)).length;
   let estN = 0; const est = meals.map(m => { const o = microGuess(m); if (o) estN++; return o; });
   MICROS.forEach(([k]) => { const vs = meals.map((m, i) => num(m[k]) ?? est[i]?.[k] ?? null).filter(v => v != null); micro[k] = vs.length ? Math.round(sum(vs)) : null; });
-  return { cal, food: food ?? fromMacros, alcN, alcCal, after, p, c, f, micro, microN: withMicro, microEst: estN, mealN: meals.length };
+  const vit = meals.length ? {} : null; if (vit) { const vg = meals.map(vitGuess); VITS.forEach(([k]) => { vit[k] = sum(vg.map(o => o?.[k] || 0)); }); }
+  return { cal, food: food ?? fromMacros, alcN, alcCal, after, p, c, f, micro, microN: withMicro, microEst: estN, mealN: meals.length, vit };
 }
 
 // ---------- the model ----------
@@ -3812,14 +3820,73 @@ function microGuess(m) {
   if (num(m.fib) == null && c != null) o.fib = c * 0.07;
   return Object.keys(o).length ? o : null;
 }
+// Vitamins and minerals are never on most labels or menus, so every food gets an estimate from what it is.
+// Each food type has a typical amount per 1,000 calories (rounded from USDA values for common foods in that group),
+// picked by keywords in the food's name and brand. Anything a label lists is used instead of the guess.
+const VITS = [["vA", "Vitamin A", "mcg", 900, 700], ["vC", "Vitamin C", "mg", 90, 75], ["vD", "Vitamin D", "mcg", 20, 20], ["vE", "Vitamin E", "mg", 15, 15],
+  ["vK", "Vitamin K", "mcg", 120, 90], ["b12", "B12", "mcg", 2.4, 2.4], ["fol", "Folate", "mcg", 400, 400], ["ca", "Calcium", "mg", 1000, 1000],
+  ["fe", "Iron", "mg", 8, 18], ["mag", "Magnesium", "mg", 420, 320], ["pot", "Potassium", "mg", 3400, 2600], ["zn", "Zinc", "mg", 11, 8]];
+//            per 1,000 cal:      A     C   D    E    K   B12  Fol   Ca   Fe   Mg    K    Zn
+const VCAT = [
+  [/\b(soda|coke|pepsi|sprite|dr\.? pepper|mountain dew|fanta|lemonade|sweet tea|energy drink|red bull|gatorade|powerade|candy|gummy|gummies|skittles|syrup|jelly bean)/, [0, 5, 0, 0, 0, 0, 0, 20, 1, 5, 50, 0.3]],
+  [/\b(orange juice|juice|smoothie)/, [300, 900, 0, 2, 20, 0, 400, 250, 4, 250, 4000, 1]],
+  [/\b(latte|cappuccino|macchiato|frappuccino|mocha|flat white|chai|milk\b|hot chocolate|cortado)/, [400, 2, 6, 0.5, 1, 3, 40, 1000, 1, 150, 1700, 4]],
+  [/\b(protein shake|whey|protein powder|premier protein|fairlife|core power|muscle milk|protein bar|quest bar|ensure)/, [600, 60, 10, 10, 40, 5, 300, 1500, 12, 300, 2000, 10]],
+  [/\b(shake|milkshake|ice cream|frosty|blizzard|sundae|mcflurry|custard|gelato|froyo|frozen yogurt)/, [500, 2, 1, 1, 1, 1.8, 25, 600, 0.5, 60, 900, 2]],
+  [/\b(salad|spinach|kale|romaine|lettuce|arugula|greens|cabbage|bok choy|collard)/, [1500, 60, 0.5, 8, 250, 1.5, 250, 400, 8, 200, 2000, 6]],
+  [/\b(broccoli|carrot|pepper|tomato|asparagus|green bean|zucchini|cauliflower|brussels|squash|cucumber|onion|mushroom|vegetable|veggie|celery|beet|peas?\b|edamame|corn\b)/, [5000, 900, 0.5, 15, 900, 0, 900, 700, 15, 450, 7000, 7]],
+  [/\b(sweet potato|yam)/, [7000, 25, 0, 3, 20, 0, 60, 300, 6, 250, 4500, 3]],
+  [/\b(fries|fry\b|tots|hash brown|chips|crisps|onion rings|wedges)/, [10, 15, 0, 5, 50, 0, 95, 60, 2.6, 110, 1850, 1.6]],
+  [/\b(potato|mashed)/, [20, 90, 0, 0.5, 20, 0.1, 250, 200, 10, 280, 5000, 3]],
+  [/\b(apple|banana|berr|orange|grape|melon|mango|pineapple|peach|pear|cherr|kiwi|plum|fruit|avocado|acai|açaí)/, [150, 400, 0, 6, 120, 0, 320, 240, 5, 240, 3500, 2.4]],
+  [/\b(bean|lentil|chickpea|hummus|falafel|tofu|tempeh)/, [20, 5, 0, 1, 25, 0, 1000, 350, 16, 500, 2700, 8]],
+  [/\b(almond|peanut|cashew|walnut|pecan|pistachio|nut\b|nuts|seed|trail mix|nutella)/, [5, 1, 0, 15, 5, 0, 150, 170, 5, 330, 1100, 5]],
+  [/\b(cereal|cheerios|flakes|granola|chex)/, [1200, 30, 6, 4, 3, 6, 1000, 400, 40, 150, 900, 15]],
+  [/\b(oat|oatmeal|quinoa|brown rice|whole wheat|whole grain|bran)/, [0, 0, 0, 1.2, 5, 0, 140, 140, 12, 460, 1100, 10]],
+  [/\b(egg|omelet|omelette|frittata)/, [900, 2, 10, 6, 10, 5, 250, 400, 10, 80, 1000, 8]],
+  [/\b(yogurt|greek yogurt|cottage cheese|skyr|kefir)/, [300, 5, 2, 0.5, 2, 6, 100, 1600, 1, 170, 2200, 8]],
+  [/^(?!.*(burger|steak|pizza|sandwich|melt|quesadilla|mac\b|macaroni)).*\b(cheese|queso|mozzarella|cheddar|parmesan)/, [650, 0, 1.5, 1.5, 6, 2.5, 45, 1800, 1.5, 70, 200, 9]],
+  [/\b(salmon|tuna|cod|tilapia|shrimp|fish|seafood|crab|lobster|scallop|sardine|trout|halibut|mahi|poke|sushi)/, [100, 5, 20, 6, 10, 15, 60, 150, 5, 200, 2200, 5]],
+  [/\b(pizza|calzone|stromboli|breadstick)/, [280, 4, 0.7, 4, 11, 1.8, 260, 700, 9, 85, 630, 5]],
+  [/\b(burrito|bowl|taco|quesadilla|nacho|enchilada|fajita|chalupa|crunchwrap|tostada|chimichanga)/, [300, 25, 0.5, 3, 30, 1.5, 250, 400, 9, 200, 1600, 7]],
+  [/\b(burger|whopper|big mac|quarter pounder|baconator|cheeseburger|slider)/, [80, 4, 0.4, 1.5, 20, 3.5, 140, 350, 10, 90, 1100, 10]],
+  [/\b(wing|tender|strip|nugget|fried chicken|chicken sandwich|crispy chicken|popcorn chicken|boneless|chicken biscuit)/, [80, 1, 0.5, 5, 35, 0.8, 80, 80, 4, 85, 850, 4]],
+  [/\b(sub|sandwich|wrap|melt|panini|hoagie|gyro|pita|club|blt|biscuit|croissant|bagel)/, [200, 8, 0.5, 3, 30, 1.5, 250, 350, 9, 110, 900, 5]],
+  [/\b(pasta|spaghetti|alfredo|lasagna|mac and cheese|mac & cheese|macaroni|ravioli|fettuccine|penne|noodle|ramen|lo mein)/, [250, 8, 0.3, 2, 15, 0.8, 250, 300, 7, 100, 800, 4]],
+  [/\b(fried rice|orange chicken|teriyaki|general tso|sesame chicken|stir fry|curry|tikka|masala|kung pao|chow mein)/, [150, 10, 0.3, 3, 30, 0.6, 120, 100, 5, 90, 900, 4]],
+  [/\b(steak|beef|brisket|ground beef|sirloin|ribeye|meatball|roast beef|bison|lamb)/, [0, 0, 0.4, 1.6, 6, 10, 32, 72, 10, 84, 1300, 24]],
+  [/\b(bacon|sausage|ham\b|pork|hot dog|pepperoni|salami|chorizo|jerky|ribs?\b)/, [15, 2, 2, 1, 0, 2.3, 15, 50, 3.5, 70, 1000, 8]],
+  [/\b(chicken|turkey|rotisserie)/, [55, 1, 0.6, 1.8, 2, 2, 24, 90, 6, 175, 1550, 6]],
+  [/\b(rice|tortilla|bread|toast|bun|roll|pancake|waffle|french toast|cracker|pretzel|couscous)/, [50, 0, 0.2, 1, 6, 0.2, 450, 400, 10, 120, 450, 3]],
+  [/\b(cookie|cake|donut|doughnut|brownie|muffin|pie\b|pastry|cupcake|cheesecake|candy bar|chocolate|dessert|cinnamon roll|churro|scone)/, [100, 0, 0.3, 2, 8, 0.3, 100, 120, 4, 50, 300, 1.2]],
+  [/\b(butter|oil|dressing|ranch|mayo|sauce|dip|aioli|gravy|cream cheese|sour cream)/, [300, 1, 0.3, 10, 50, 0.1, 5, 30, 0.3, 5, 80, 0.2]]];
+const VMIX = [300, 40, 2, 4, 50, 2, 250, 450, 7, 150, 1300, 5]; // a typical mixed American day, for anything unmatched
+function vitGuess(m) {
+  const cal = num(m?.cal); if (!(cal > 0)) return null;
+  const find = t => VCAT.find(([re]) => re.test(String(t || "").toLowerCase()));
+  const hit = find(m.name) || find(m.brand), d = hit ? hit[1] : VMIX, o = {};
+  VITS.forEach(([k], i) => { const v = num(m[k]); o[k] = v != null ? v : d[i] * cal / 1000; });
+  return o;
+}
+function vitBox(dv) {
+  const vi = dv.vit; if (!vi || !dv.mealN) return "";
+  const fem = S.settings?.calc?.sex === "f";
+  const rows = VITS.map(([k, lab, unit, dm, df]) => { const goal = fem ? df : dm, v = vi[k] || 0, pc = Math.round(v / goal * 100);
+    const show = v >= 100 ? f0(v) : v >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
+    return `<div class="vrow ${pc < 50 ? "lo" : pc >= 100 ? "ok" : ""}"><span>${lab}</span><i><b style="width:${Math.min(100, pc)}%"></b></i><em>≈${show} ${unit} · ${pc}%</em></div>`; }).join("");
+  const low = VITS.filter(([k, , , dm, df]) => (vi[k] || 0) / (fem ? df : dm) < 0.5).map(x => x[1]);
+  return `<details class="vitbox" ${S.vitOpen ? "open" : ""}><summary>Vitamins &amp; minerals <small>estimated</small>${low.length ? `<span class="vlow">${low.length} low</span>` : ""}</summary>${rows}
+    <div class="scorecap"><b>Rough estimates.</b> Most foods, scanned ones included, don't list vitamins, so these are guessed from what each food is (chicken, salad, burger and so on) and how many calories it has. They can be off by a lot for any one food. Use them to see where you're generally at, not as exact or medical numbers. Percent is of the daily amount for ${fem ? "women" : "men"}.</div></details>`;
+}
+document.addEventListener("toggle", ev => { if (ev.target.classList?.contains("vitbox")) S.vitOpen = ev.target.open; }, true);
 function microLine(dv, tgt) {
-  if (!dv.mealN || (!dv.microN && !dv.microEst)) return "";
+  if (!dv.mealN) return "";
   const mi = dv.micro || {}, fibGoal = Math.round(tgt / 1000 * 14), satCap = Math.round(tgt * 0.1 / 9);
   const cell = (k, lab, unit, goal, kind) => { const v = mi[k]; if (v == null) return `<div class="mic"><span>${lab}</span><b>–</b></div>`;
     const bad = kind === "cap" && v > goal, good = kind === "goal" && v >= goal;
     return `<div class="mic ${bad ? "over" : good ? "hit" : ""}"><span>${lab}</span><b>${dv.microEst ? "≈" : ""}${f0(v)}${unit}${goal ? `<small> / ${f0(goal)}${unit}</small>` : ""}</b></div>`; };
   return `<div class="micros">${cell("fib", "Fiber", "g", fibGoal, "goal")}${cell("na", "Sodium", "mg", 2300, "cap")}${cell("sug", "Sugar", "g", 0, "")}${cell("sat", "Sat fat", "g", satCap, "cap")}</div>
-    ${dv.microEst ? `<div class="scorecap">≈ ${dv.microEst} of ${dv.mealN} food${dv.mealN === 1 ? "" : "s"} didn't list every micro, so those are estimated from their macros (typical restaurant ratios). Close enough to spot a salty or low-fiber day.</div>` : ""}`;
+    ${dv.microEst ? `<div class="scorecap">≈ ${dv.microEst} of ${dv.mealN} food${dv.mealN === 1 ? "" : "s"} didn't list every micro, so those are estimated from their macros (typical restaurant ratios). Close enough to spot a salty or low-fiber day.</div>` : ""}${vitBox(dv)}`;
 }
 // "Food after drinking" is a separate number from the food list. Show it whenever it counts, and let it be removed in one tap.
 function afterChip(dv, e) {
