@@ -2120,7 +2120,7 @@ function myFoods() {
 function searchFoods(q) {
   q = q.trim().toLowerCase();
   const mine = myFoods();
-  if (!q) return mine.sort((a, b) => (b.last || "").localeCompare(a.last || "") || (b.uses || 0) - (a.uses || 0)).slice(0, 12);
+  if (!q) return mine.filter(it => it.from !== "meal").sort((a, b) => (b.last || "").localeCompare(a.last || "") || (b.uses || 0) - (a.uses || 0)).slice(0, 12);
   const toks = q.split(/\s+/).filter(Boolean).map(t => [t, new RegExp("(^|[^a-z0-9])" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))]);
   const score = (it, bonus) => {
     const lc = it.lc;
@@ -2202,10 +2202,16 @@ function fsHtml() {
       <div class="chips" style="align-items:center"><button type="button" class="btn primary" id="fsadd">Add</button><button type="button" class="btn" id="fscust">${it.from === "meal" ? "Edit meal" : it.parts ? "Edit build" : "Customize"}</button>${it.code ? `<span class="muted mono" style="font-size:12px">Barcode ${esc(it.code)}</span>` : ""}</div>`;
   }
   return `${S.addSlot && S.addSlot.d === fs.d ? `<div class="label" style="margin-bottom:6px">Adding to ${esc((SLOTS.find(([k]) => k === S.addSlot.k) || [, ""])[1])}</div>` : ""}<div class="fshead"><input id="fs-q" type="search" value="${esc(fs.q || "")}" placeholder="Greek yogurt, oats, ribeye…" aria-label="Search foods" autocomplete="off"><button type="button" class="btn ghost" id="fsclose">Close</button></div>
-    <div class="fsres" id="fsres">${fsResults(fs.q || "")}</div><div class="fsres" id="fsb"></div>
+    ${fs.q ? "" : fsMealsStrip()}<div class="fsres" id="fsres">${fsResults(fs.q || "")}</div><div class="fsres" id="fsb"></div>
     <div class="muted" style="font-size:12px">Your foods first, then 9 restaurant chains, 6,400 basic foods and 433,000 brands. <button type="button" class="linkbtn" id="fsbuild">Build an order</button>${S.sample && S.imgOK ? ` Not finding it? <button type="button" class="linkbtn" id="fslabel">Read a nutrition label</button>` : ""}</div>`;
 }
+function fsMealsStrip() {
+  const L = S.fsMeals = myMeals().slice(0, 4);
+  return `<div class="fsres"><div class="label">My meals</div>${L.map((it, i) => `<button type="button" class="fsitem" data-fsmeal="${i}"><span>${esc(it.name)} <span class="pill">Meal</span></span><span class="mono">${f0(it.serv.cal)} cal</span></button>`).join("")}<button type="button" class="linkbtn" id="fsmymeals" style="justify-self:start">${L.length ? "All my meals, or make a new one" : "Make a saved meal (a few foods you log together)"}</button></div>`;
+}
 function bindFsItems() {
+  main.querySelectorAll("[data-fsmeal]").forEach(b => b.onclick = () => { const it = S.fsMeals[+b.dataset.fsmeal]; if (!it) return; S.fs = { ...S.fs, pick: it, unit: "serv", amt: 1 }; render(); document.getElementById("fs-amt")?.select(); });
+  const mm = document.getElementById("fsmymeals"); if (mm) mm.onclick = () => { S.fs = { d: S.fs.d, q: "", mymeals: true }; render(); };
   main.querySelectorAll("[data-fsi]").forEach(b => b.onclick = () => { const it = S.fsList[+b.dataset.fsi]; if (!it) return; if (it.preset) return customize(it); S.fs = { ...S.fs, pick: it, ...defAmt(it) }; render(); document.getElementById("fs-amt")?.select(); });
 }
 function bindFoodSearch(D) {
@@ -4165,7 +4171,7 @@ function vToday() {
     ${F.lift ? `<div class="chips" style="margin-top:14px;align-items:center"><span class="muted" style="font-size:14px">${e.lift ? `Training: <b style="color:var(--fg)">${esc(e.lift)}</b>` : "No session logged yet"}</span><button type="button" class="btn" data-go="gains">${e.lift ? "Open workout" : "Log workout"}</button></div>` : ""}</section>` : ""}
   ${S.tile === "food" ? `<section class="card view tilebody" style="gap:12px">${zh(Z(), "Fuel", `${f0(dv.food ?? 0)} cal`)}
     ${meals.length ? `<ul class="fuelsum">${slotGroups(meals).filter(([, , l]) => l.length).map(([, lab, l]) => { const t = { cal: 0, p: 0, c: 0, f: 0 }; l.forEach(([mm]) => { for (const x in t) t[x] += num(mm[x]) || 0; }); return `<li><span>${lab} <small class="muted">${l.length} item${l.length === 1 ? "" : "s"}</small></span><span>${f0(t.cal)} cal · ${f0(t.p)}p ${f0(t.c)}c ${f0(t.f)}f</span></li>`; }).join("")}</ul>` : `<p class="muted" style="margin:0;font-size:14px">Nothing logged yet${isT ? " today" : ""}.</p>`}
-    <div class="chips"><button type="button" class="btn primary" data-go="food">Log food</button><label class="btn" for="quickscan" data-quickscan>Scan barcode</label></div>
+    <div class="chips"><button type="button" class="btn primary" data-go="food">Log food</button><button type="button" class="btn" data-gomeals>My meals</button><label class="btn" for="quickscan" data-quickscan>Scan barcode</label></div>
     ${usualsHtml()}${roughHtml()}</section>` : ""}
   ${S.tile === "drinks" && F.drinks ? `<section class="card tilebody">${zh(Z(), "Drinks", dv.alcN ? `${f1n(dv.alcN)} · ${f0(dv.alcCal)} cal` : "none")}<div class="view" style="gap:10px">${drinks}</div></section>` : ""}
   ${S.tile === "more" ? `<section class="card tilebody">${zh(Z(), "Activity", moreSum)}<div class="view" style="gap:12px">${more}</div></section>` : ""}
@@ -5563,6 +5569,7 @@ function bind() {
   const em = document.getElementById("eatmore"); if (em) em.onclick = () => { S.eatAll = !S.eatAll; render(); };
   main.querySelectorAll("[data-more]").forEach(b => b.onclick = () => { flushSave(); S.trainMore = b.dataset.more || null; render(); window.scrollTo({ top: S.trainMore ? (document.querySelector(".moreback")?.offsetTop || 0) - 70 : (document.querySelector(".morelist")?.offsetTop || 0) - 70 }); });
   main.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
+  main.querySelectorAll("[data-gomeals]").forEach(b => b.onclick = () => { S.addSlot = null; S.fs = { d: draft().d, q: "", mymeals: true }; S.est = null; go("food"); });
   const sai = document.getElementById("splitai"); if (sai) sai.onclick = runSplitAI;
   main.querySelectorAll("[data-tipoff]").forEach(b => b.onclick = () => { S.settings.tipsOff = [...new Set([...(S.settings.tipsOff || []), b.dataset.tipoff])]; saveSettings(); render(); });
   const tb2 = document.getElementById("tipsback"); if (tb2) tb2.onclick = () => { S.settings.tipsOff = []; saveSettings(); render(); };
