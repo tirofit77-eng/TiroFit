@@ -399,6 +399,9 @@ details.rmore { margin-top: 12px } details.rmore > summary { font-size: 14px; co
 .pedit { grid-column: 1 / -1; display: grid; gap: 10px; padding: 10px 0 4px; border-top: 1px dashed rgba(127,127,127,.35) } .pedit .atechips.sub { padding-left: 10px; border-left: 2px solid rgba(127,127,127,.35) } .pedit .listed { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font: 500 12px var(--mono) } .pedit .dkrow { display: flex; gap: 8px } .pedit .dkrow input { flex: 1; min-width: 0 }
 .rline .redhint { font: 600 10px var(--mono); font-style: normal; letter-spacing: .06em; text-transform: uppercase; margin-left: 6px; opacity: .45 }
 .atechips { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .06em } .atechips .chip { padding: 4px 10px; font-size: 12.5px }
+.lorow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px } .lorow .btn { cursor: pointer }
+.lophoto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px } .lothumb { padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0 }
+.lothumb img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; display: block } .lothumb.big { flex-basis: 100%; cursor: zoom-out } .lothumb.big img { width: 100%; max-width: 360px; height: auto }
 .lobox { display: grid; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px dashed currentColor; border-radius: 8px; font-size: 13.5px } .lobox p { margin: 0 } .lobox ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px }
 .lobox li { display: flex; justify-content: space-between; gap: 10px } .lobox li small { display: block; opacity: .65; font-size: 12px } .lobox li b { font: 600 12.5px var(--mono); white-space: nowrap } .lobox li em { font-style: normal; color: var(--p-green, var(--good)) }
 :root .receipt .lobox .btn.ghost { color: inherit; border-color: currentColor } :root .receipt .atechips .chip { background: transparent; color: inherit; border-color: rgba(127,127,127,.45) } :root .receipt .atechips .chip[aria-pressed="true"] { color: inherit; background: rgba(127,127,127,.25); border-color: currentColor }
@@ -3280,17 +3283,22 @@ function recalcMeal(mm) {
   const b = { ...mm.orig, ...(mm.base || {}) }, out = { ...b };
   Object.entries(mm.adj || {}).forEach(([k, x]) => { const d = partDelta(b, k, x); ["cal", "p", "c", "f"].forEach(q => { if (out[q] != null) out[q] -= d[q]; }); if (k !== "meat" && b.sug != null && b.c) out.sug = b.sug * Math.max(0, 1 - d.c / b.c); });
   const v = mm.ate ?? 1;
-  MKEYS.forEach(k => { if (out[k] == null) return; const r = Math.max(0, out[k] * v); mm[k] = ["cal", "na", "p", "c", "f"].includes(k) ? Math.round(r) : Math.round(r * 10) / 10; });
-  if (Math.abs(v - 1) < 0.001 && !Object.keys(mm.adj || {}).length && !mm.base) { const nm = mm.name; MKEYS.forEach(k => { if (mm.orig[k] != null) mm[k] = mm.orig[k]; }); delete mm.orig; delete mm.ate; delete mm.adj; mm.name = nm; }
+  MKEYS.forEach(k => { if (out[k] != null) out[k] *= v; });
+  // Grease, oil or dressing left on the plate is pure fat: 9 cal a gram, never more than most of the item's fat.
+  const g = Math.min(num(mm.grease) || 0, (out.f || 0) * 0.7);
+  if (g > 0) { out.f -= g; if (out.cal != null) out.cal -= g * 9; if (out.sat != null && b.f) out.sat *= Math.max(0, out.f / ((b.f || 1) * v)); }
+  MKEYS.forEach(k => { if (out[k] == null) return; const r = Math.max(0, out[k]); mm[k] = ["cal", "na", "p", "c", "f"].includes(k) ? Math.round(r) : Math.round(r * 10) / 10; });
+  if (Math.abs(v - 1) < 0.001 && !Object.keys(mm.adj || {}).length && !mm.base && !(num(mm.grease) > 0)) { const nm = mm.name; MKEYS.forEach(k => { if (mm.orig[k] != null) mm[k] = mm.orig[k]; }); delete mm.orig; delete mm.ate; delete mm.adj; mm.name = nm; }
   else if (Math.abs(v - 1) < 0.001) delete mm.ate;
 }
 function scaleMeal(mm, v) { snapMeal(mm); mm.ate = v; recalcMeal(mm); }
 function partMeal(mm, k, x) { snapMeal(mm); const a = { ...(mm.adj || {}) }; if (x == null || a[k] === x) delete a[k]; else a[k] = x; if (Object.keys(a).length) mm.adj = a; else delete mm.adj; recalcMeal(mm); }
-function resetMeal(mm) { if (!mm.orig) return; delete mm.base; delete mm.adj; delete mm.ate; recalcMeal(mm); }
+function resetMeal(mm) { if (!mm.orig) return; delete mm.base; delete mm.adj; delete mm.ate; delete mm.grease; delete mm.loNote; recalcMeal(mm); }
 function mealTags(mm) {
   const t = [];
   if (mm.ate != null) { const p = { 0.5: "½ portion", 0.75: "¾ portion", 0.85: "a bit smaller", 1.15: "a bit bigger", 1.5: "1½ portions", 2: "2 portions" }[mm.ate]; t.push(p || (mm.ate < 1 ? `ate ${Math.round(mm.ate * 100)}%` : `${Math.round(mm.ate * 100)}% portion`)); }
   Object.entries(mm.adj || {}).forEach(([k, x]) => { const i = PART_AMTS.findIndex(([v]) => v === x); if (PART_TAG[k] && i >= 0) t.push(PART_TAG[k][i]); });
+  if (num(mm.grease) > 0) t.push(`left ~${f0(mm.grease)}g grease`);
   if (mm.base) t.push(mm.fixNote ? "fixed" : "edited");
   return t.join(" · ");
 }
@@ -3302,6 +3310,8 @@ function portionEditHtml(mm, i) {
     <div class="atechips"><span>One part was off</span>${PARTS.map(([k, l]) => `<button type="button" class="chip" data-mpart="${i}" data-k="${k}" aria-pressed="${adj[k] != null}" aria-expanded="${open === k}">${l}${adj[k] != null ? `: ${PART_AMTS.find(([v]) => v === adj[k])?.[1].toLowerCase() || ""}` : ""}</button>`).join("")}</div>
     ${open ? `<div class="atechips sub"><span>${esc(PARTS.find(([k]) => k === open)[1])}</span>${PART_AMTS.map(([v, l]) => `<button type="button" class="chip" data-mpamt="${i}" data-k="${open}" data-v="${v}" aria-pressed="${adj[open] === v}">${l}</button>`).join("")}${adj[open] != null ? `<button type="button" class="chip" data-mpamt="${i}" data-k="${open}" data-v="" >As listed</button>` : ""}</div>` : ""}
     ${S.sample ? `<div class="field" style="margin:0"><label for="mfix-${i}">Or tell me what was different</label><div class="dkrow"><input id="mfix-${i}" type="text" placeholder="Smaller chicken than usual, no pickles" autocomplete="off" value="${esc(fx?.txt || "")}"><button type="button" class="btn" data-mfix="${i}" ${fx?.busy ? "disabled" : ""}>${fx?.busy ? "Fixing…" : "Fix it"}</button></div>${fx?.err ? `<span class="muted" style="color:var(--bad);font-size:13px">${esc(fx.err)}</span>` : ""}${mm.fixNote ? `<span class="muted" style="font-size:13px">${esc(mm.fixNote)}</span>` : ""}</div>` : ""}
+    ${S.sample && S.imgOK ? `<div class="lorow"><label class="btn" for="lo-photo" data-loitem="${i}">Photo what's left</label><span class="muted">Food, grease or sauce you didn't eat comes off.</span></div>` : ""}
+    ${mm.loPhoto || mm.loNote ? `<div class="lophoto">${mm.loPhoto ? `<button type="button" class="lothumb" data-lozoom aria-label="Show the leftovers photo bigger"><img src="${mm.loPhoto}" alt="What was left on the plate"></button>` : ""}<span class="muted">${esc(mm.loNote || "Leftovers photo")}</span>${mm.loPhoto ? `<button type="button" class="linkbtn" data-lodelphoto="${i}">Remove photo</button>` : ""}</div>` : ""}
     ${o ? `<div class="listed"><span class="muted">Listed: ${f0(o.cal ?? 0)} cal · ${f0(o.p ?? 0)}p ${f0(o.c ?? 0)}c ${f0(o.f ?? 0)}f</span><button type="button" class="linkbtn" data-mreset="${i}">Back to listed</button></div>` : ""}</div>`;
 }
 async function fixMealAI(i, txt) {
@@ -3325,36 +3335,59 @@ function loHtml(L, list) {
   if (L.busy) return `<div class="lobox"><b>Checking what's left…</b><span class="muted">Comparing your photo to what you logged.</span></div>`;
   if (L.err) return `<div class="lobox"><span>${esc(L.err)}</span><button type="button" class="btn ghost" data-locancel>Close</button></div>`;
   if (!L.res) return "";
-  const meals = draft().e.meals || [], rows = L.res.map(r => { const mm = meals[r.i]; if (!mm) return ""; const base = mm.orig?.cal ?? num(mm.cal) ?? 0, off = Math.round(base * (1 - r.eaten));
-    return `<li><span>${esc(mm.orig?.name || mm.name)}<small>${esc(r.left || "")}</small></span><b>${r.eaten >= 0.97 ? "ate it all" : `ate ~${Math.round(r.eaten * 100)}%`}${off > 0 ? ` <em>−${f0(off)}</em>` : ""}</b></li>`; }).join("");
-  const tot = L.res.reduce((a, r) => { const mm = meals[r.i]; return a + (mm ? Math.round((mm.orig?.cal ?? num(mm.cal) ?? 0) * (1 - r.eaten)) : 0); }, 0);
+  const meals = draft().e.meals || [], rows = L.res.map(r => { const mm = meals[r.i]; if (!mm) return ""; const off = loOff(mm, r);
+    const what = [r.eaten >= 0.97 ? "ate all the food" : `ate ~${Math.round(r.eaten * 100)}%`, r.grease > 0 ? `left ~${f0(r.grease)}g grease` : ""].filter(Boolean).join(", ");
+    return `<li><span>${esc(mm.orig?.name || mm.name)}<small>${esc(r.left || "")}</small></span><b>${what}${off > 0 ? ` <em>−${f0(off)}</em>` : ""}</b></li>`; }).join("");
+  const tot = L.res.reduce((a, r) => { const mm = meals[r.i]; return a + (mm ? loOff(mm, r) : 0); }, 0);
   return `<div class="lobox"><span class="label">What's left</span>${L.note ? `<p>${esc(L.note)}</p>` : ""}<ul>${rows}</ul>
     <div class="chips"><button type="button" class="btn primary" data-loapply>${tot > 0 ? `Take off ${f0(tot)} cal` : "Looks right"}</button><button type="button" class="btn ghost" data-locancel>Cancel</button></div></div>`;
 }
+const slotOf = m => SLOTS.some(([sk]) => sk === m.slot) ? m.slot : "none";
+// Calories a leftovers result takes off one item: the food not eaten, plus grease left behind (capped like recalcMeal does).
+function loOff(mm, r) {
+  const b = mm.orig ? { ...mm.orig, ...(mm.base || {}) } : { cal: num(mm.cal) || 0, f: num(mm.f) || 0 };
+  const cal = b.cal ?? num(mm.cal) ?? 0, fat = (b.f ?? num(mm.f) ?? 0) * r.eaten;
+  return Math.round(cal * (1 - r.eaten) + Math.min(r.grease || 0, fat * 0.7) * 9);
+}
+// A small copy of the photo rides along with the logged item (about 15 KB), so you can look back at it.
+function loThumb(file) { return new Promise(res => { const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => { const k = Math.min(1, 360 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); try { res(c.toDataURL("image/jpeg", 0.6)); } catch { res(null); } };
+  img.onerror = () => { URL.revokeObjectURL(url); res(null); }; img.src = url; }); }
 async function runLeftovers(files) {
-  const D = draft(), k = S.loSlot, meals = Array.isArray(D.e.meals) ? D.e.meals : [];
-  const items = meals.map((m, i) => [m, i]).filter(([m]) => (SLOTS.some(([sk]) => sk === m.slot) ? m.slot : "none") === k);
+  const D = draft(), one = S.loItem, meals = Array.isArray(D.e.meals) ? D.e.meals : [];
+  const k = one != null && meals[one] ? slotOf(meals[one]) : S.loSlot;
+  const items = meals.map((m, i) => [m, i]).filter(([m, i]) => one != null ? i === one : slotOf(m) === k);
+  S.loItem = null;
   if (!files.length || !items.length || !S.sample) return;
   S.lo = { d: D.d, slot: k, busy: true }; render();
   try {
+    const thumb = loThumb(files[0]);
     let images = files.slice(0, S.imgMax || 1); if (files.length > (S.imgMax || 1)) { const c = await collage(files.slice(0, 4)); if (c) images = [c]; }
-    const list = items.map(([m, i]) => `${i}: ${m.orig?.name || m.name} (${m.orig?.cal ?? m.cal} cal as served)`).join("\n");
-    const out = await S.sample.json(`The photo${files.length > 1 ? "s show" : " shows"} what is LEFT on the plate after someone finished eating. This is what they logged for the meal, as it was served:
+    const list = items.map(([m, i]) => { const b = m.orig ? { ...m.orig, ...(m.base || {}) } : m; return `${i}: ${m.orig?.name || m.name} (${b.cal ?? m.cal} cal, ${b.f ?? m.f ?? "?"} g fat, as served)`; }).join("\n");
+    const out = await S.sample.json(`The photo${files.length > 1 ? "s show" : " shows"} what is LEFT on the plate after someone finished eating. This is what they logged${one != null ? "" : " for the meal"}, as it was served:
 ${list}
-For each item, estimate the fraction they actually ATE (0 to 1). Compare what's left to a normal serving of that item. An item that's not visible at all was most likely eaten completely (1). Bones, shells, peels, cobs and wrappers are not food left over. Be realistic about how much food is hidden under or spread across the plate.
-Reply with only JSON: {"items":[{"i": number from the list, "eaten": number 0 to 1, "left": "under 8 words on what's left, or empty"}], "note": "one short sentence"}`, { images, modelTier: "default" });
-    const res = (Array.isArray(out?.items) ? out.items : []).map(r => ({ i: +r.i, eaten: clamp(+r.eaten, 0, 1), left: String(r.left || "").slice(0, 60) })).filter(r => items.some(([, i]) => i === r.i) && isFinite(r.eaten));
-    S.lo = res.length ? { d: D.d, slot: k, res, note: String(out.note || "").slice(0, 160) } : { d: D.d, slot: k, err: "I couldn't match the photo to this meal. Try a closer shot of the plate." };
+For each item:
+1. "eaten": the fraction of the FOOD they actually ate (0 to 1). Compare what's left to a normal serving of that item. An item that's not visible at all was most likely eaten completely (1). Bones, shells, peels, cobs and wrappers are not food left over. Be realistic about how much food is hidden under or spread across the plate.
+2. "grease": grams of fat left behind that they did NOT eat: pooled grease or oil, melted butter, oily sauce or dressing on the plate, soaked into a napkin, paper, wrapper or box. A thin sheen is 1 to 3 g, a visible puddle 5 to 10 g, a big oily pool 15 g or more (1 tablespoon of oil is about 14 g). Use 0 when there's none. Never more than most of that item's fat.
+Reply with only JSON: {"items":[{"i": number from the list, "eaten": number 0 to 1, "grease": grams, "left": "under 8 words on what's left, or empty"}], "note": "one short, friendly sentence"}`, { images, modelTier: "default" });
+    const res = (Array.isArray(out?.items) ? out.items : []).map(r => ({ i: +r.i, eaten: clamp(+r.eaten, 0, 1), grease: clamp(Math.round(+r.grease || 0), 0, 80), left: String(r.left || "").slice(0, 60) })).filter(r => items.some(([, i]) => i === r.i) && isFinite(r.eaten));
+    S.lo = res.length ? { d: D.d, slot: k, res, note: String(out.note || "").slice(0, 160), photo: await thumb } : { d: D.d, slot: k, err: "I couldn't match the photo to this meal. Try a closer shot of the plate." };
   } catch (err) { S.lo = { d: D.d, slot: k, err: errCopy(err?.code) }; }
   render();
 }
 document.addEventListener("click", ev => {
-  const t = ev.target.closest("[data-loslot],[data-loapply],[data-locancel],[data-mopen],[data-ate],[data-delmeal],[data-mpart],[data-mpamt],[data-mreset],[data-mfix]"); if (!t) return;
+  const t = ev.target.closest("[data-loslot],[data-loitem],[data-lozoom],[data-lodelphoto],[data-loapply],[data-locancel],[data-mopen],[data-ate],[data-delmeal],[data-mpart],[data-mpamt],[data-mreset],[data-mfix]"); if (!t) return;
   const ds = t.dataset;
   if (ds.delmeal != null) { S.openMeal = null; render(); return; }
-  if (ds.loslot) { S.loSlot = ds.loslot; return; }
+  if (ds.loslot) { S.loSlot = ds.loslot; S.loItem = null; return; }
+  if (ds.loitem != null) { S.loItem = +ds.loitem; return; }
+  if ("lozoom" in ds) { t.classList.toggle("big"); return; }
+  if (ds.lodelphoto != null) { const mm = draft().e.meals?.[+ds.lodelphoto]; if (!mm) return; delete mm.loPhoto; autosave(); render(); return; }
   if ("locancel" in ds) { S.lo = null; render(); return; }
-  if ("loapply" in ds) { const D = draft(), meals = D.e.meals || []; let off = 0; (S.lo?.res || []).forEach(r => { const mm = meals[r.i]; if (!mm) return; const before = num(mm.cal) || 0; scaleMeal(mm, r.eaten); off += before - (num(mm.cal) || 0); }); S.lo = null; autosave(); render(); toast(off > 0 ? `Took off ${f0(off)} cal for what you didn't finish` : "Logged as eaten"); return; }
+  if ("loapply" in ds) { const D = draft(), meals = D.e.meals || []; let off = 0; (S.lo?.res || []).forEach(r => { const mm = meals[r.i]; if (!mm) return; const before = num(mm.cal) || 0;
+      snapMeal(mm); mm.ate = r.eaten; if (r.grease > 0) mm.grease = r.grease; else delete mm.grease; recalcMeal(mm); off += before - (num(mm.cal) || 0);
+      if (S.lo.photo) mm.loPhoto = S.lo.photo; mm.loNote = [r.left, r.grease > 0 ? `about ${f0(r.grease)} g of grease left behind` : ""].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase()) || "Ate it all"; }); S.lo = null; autosave(); render(); toast(off > 0 ? `Took off ${f0(off)} cal for what you didn't finish` : "Logged as eaten"); return; }
   if (ds.mopen != null) { const i = +ds.mopen, d = draft().d; S.openMeal = S.openMeal && S.openMeal.d === d && S.openMeal.i === i ? null : { d, i }; S.partOpen = null; if (S.mfix && !S.mfix.busy) S.mfix = null; render(); return; }
   if (ds.ate != null) { const D = draft(), mm = D.e.meals?.[+ds.ate]; if (!mm) return; scaleMeal(mm, +ds.v); autosave(); render(); return; }
   if (ds.mpart != null) { const i = +ds.mpart; S.partOpen = S.partOpen && S.partOpen.i === i && S.partOpen.k === ds.k ? null : { i, k: ds.k }; render(); return; }
@@ -5459,7 +5492,7 @@ function bindLog(form) {
   form.querySelectorAll("details[data-fold]").forEach(x => x.ontoggle = () => { S.open = { ...(S.open || {}), [x.dataset.fold]: x.open }; });
   form.querySelectorAll("[data-k]").forEach(inp => inp.oninput = () => { const k = inp.dataset.k, v = inp.value.trim(); if (v === "") delete D.e[k]; else D.e[k] = inp.type === "number" ? +v : v; refreshBox(); });
   form.querySelectorAll("[data-meal]").forEach(inp => inp.oninput = () => { const mm = D.e.meals[+inp.dataset.meal]; const k = inp.dataset.mk; if (k === "name") { mm.name = inp.value; refreshBox(); return; }
-    if (inp.closest(".redit")) { snapMeal(mm); mm[k] = num(inp.value); mm.base = {}; MKEYS.forEach(q => { if (num(mm[q]) != null) mm.base[q] = num(mm[q]); }); delete mm.ate; delete mm.adj; delete mm.fixNote; } else mm[k] = num(inp.value); refreshBox(); });
+    if (inp.closest(".redit")) { snapMeal(mm); mm[k] = num(inp.value); mm.base = {}; MKEYS.forEach(q => { if (num(mm[q]) != null) mm.base[q] = num(mm[q]); }); delete mm.ate; delete mm.adj; delete mm.grease; delete mm.fixNote; } else mm[k] = num(inp.value); refreshBox(); });
   form.querySelectorAll("[data-delmeal]").forEach(b => b.onclick = () => { D.e.meals.splice(+b.dataset.delmeal, 1); if (!D.e.meals.length) delete D.e.meals; render(); });
   const am = document.getElementById("addmeal"); if (am) am.onclick = () => { const ms = Array.isArray(D.e.meals) ? D.e.meals : []; if (!ms.length && num(D.e.food) != null) { ms.push({ name: "Earlier food (typed total)", cal: num(D.e.food), p: num(D.e.p) || 0, c: num(D.e.c) || 0, f: num(D.e.f) || 0 }); delete D.e.food; } D.e.meals = ms.concat([{ name: "", cal: null, p: null, c: null, f: null, src: "manual" }]); render(); };
   const dk = document.getElementById("dk-desc");
