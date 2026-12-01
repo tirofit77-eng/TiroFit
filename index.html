@@ -264,7 +264,14 @@ ul.prwall li > div:first-child { display: grid; min-width: 0 }
 .fbname { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 500; min-width: 0 }
 .fbname > span { min-width: 0; overflow-wrap: anywhere }
 .fbctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
-.fbctl input { width: 64px; padding: 4px 6px; text-align: center }
+.fbctl input { width: 72px; padding: 4px 6px; text-align: center }
+.fbctl select { width: auto; max-width: 11em; padding: 4px 6px; font-size: 13px }
+.mmlist { display: grid; gap: 8px }
+.mmrow { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--surface) }
+.mmname { all: unset; cursor: pointer; display: grid; gap: 2px; min-width: 0 } .mmname span { font: 600 14px var(--body); color: var(--fg); overflow-wrap: anywhere } .mmname small { font-size: 12px; color: var(--muted) }
+.mmrow .mmlog { padding: 6px 12px; font-size: 13px }
+.mmyield { display: flex; align-items: center; gap: 6px; font-size: 14px } .mmyield input { width: 56px; text-align: center; padding: 4px 6px }
+.linkbtn.danger { color: var(--bad) }
 .fbcal { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted) }
 #fb-name { font-weight: 600 }
 .fsamt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px }
@@ -2104,7 +2111,7 @@ function myFoods() {
     const k = "h-" + slug(n), prev = out[k];
     out[k] = { name: n, lc: n.toLowerCase(), serv: { cal: num(m.cal), p: num(m.p) || 0, c: num(m.c) || 0, f: num(m.f) || 0, txt: "as logged" }, src: "mine", hist: true, uses: (prev?.uses || 0) + 1, last: d };
   }));
-  Object.entries(S.foods || {}).forEach(([id, v]) => { out[id] = { ...v, lc: String(v.name || "").toLowerCase(), src: "mine", id }; });
+  Object.entries(S.foods || {}).forEach(([id, v]) => { if (!v || v.gone) return; out[id] = { ...v, lc: String(v.name || "").toLowerCase(), src: "mine", id }; });
   return Object.values(out);
 }
 function searchFoods(q) {
@@ -2175,11 +2182,12 @@ function fsResults(q) {
   fsBranded(q);
   const list = S.fsList = searchFoods(q);
   if (!list.length) return `<p class="muted" style="margin:0;font-size:14px">${q.trim() ? "No matches. Try fewer words, or scan the barcode." : "Foods you log show up here for one-tap adding."}</p>`;
-  return (q.trim() ? "" : `<div class="label">Recent</div>`) + list.map((it, i) => `<button type="button" class="fsitem" data-fsi="${i}"><span>${esc(it.name)}${it.src === "mine" ? ` <span class="pill">Yours</span>` : it.src === "community" ? ` <span class="pill">Shared</span>` : it.preset ? ` <span class="pill">Build</span>` : ""}</span><span class="mono">${esc(shortInfo(it))}</span></button>`).join("");
+  return (q.trim() ? "" : `<div class="label">Recent</div>`) + list.map((it, i) => `<button type="button" class="fsitem" data-fsi="${i}"><span>${esc(it.name)}${it.from === "meal" ? ` <span class="pill">Meal</span>` : it.src === "mine" ? ` <span class="pill">Yours</span>` : it.src === "community" ? ` <span class="pill">Shared</span>` : it.preset ? ` <span class="pill">Build</span>` : ""}</span><span class="mono">${esc(shortInfo(it))}</span></button>`).join("");
 }
 function fsHtml() {
   const fs = S.fs; if (!fs) return "";
-  if (fs.build) return buildHtml();
+  if (fs.build) return fs.build.kind === "meal" ? mealBuildHtml() : buildHtml();
+  if (fs.mymeals) return myMealsHtml();
   if (fs.pick) {
     const it = fs.pick, pr = portion(it, fs.amt, fs.unit);
     const quick = fs.unit === "serv" ? [0.5, 1, 1.5, 2] : fs.unit === "oz" ? [2, 4, 6, 8] : [50, 100, 150, 200, 250];
@@ -2188,7 +2196,7 @@ function fsHtml() {
       <div class="chips">${quick.map(v => `<button type="button" class="chip" data-fsq="${v}" aria-pressed="${+fs.amt === v}">${v}${fs.unit === "serv" ? "×" : " " + fs.unit}</button>`).join("")}</div>
       <div class="sum" id="fs-prev">${prevHtml(pr)}</div>
       <div class="field"><span class="label">Add to</span><div class="chips slotpick">${SLOTS.map(([k, l]) => `<button type="button" class="chip" data-fsslot="${k}" aria-pressed="${(fs.slot || defSlot(fs.d)) === k}">${l === "Uncategorized" ? "Uncat." : l}</button>`).join("")}</div></div>
-      <div class="chips" style="align-items:center"><button type="button" class="btn primary" id="fsadd">Add</button><button type="button" class="btn" id="fscust">${it.parts ? "Edit build" : "Customize"}</button>${it.code ? `<span class="muted mono" style="font-size:12px">Barcode ${esc(it.code)}</span>` : ""}</div>`;
+      <div class="chips" style="align-items:center"><button type="button" class="btn primary" id="fsadd">Add</button><button type="button" class="btn" id="fscust">${it.from === "meal" ? "Edit meal" : it.parts ? "Edit build" : "Customize"}</button>${it.code ? `<span class="muted mono" style="font-size:12px">Barcode ${esc(it.code)}</span>` : ""}</div>`;
   }
   return `${S.addSlot && S.addSlot.d === fs.d ? `<div class="label" style="margin-bottom:6px">Adding to ${esc((SLOTS.find(([k]) => k === S.addSlot.k) || [, ""])[1])}</div>` : ""}<div class="fshead"><input id="fs-q" type="search" value="${esc(fs.q || "")}" placeholder="Greek yogurt, oats, ribeye…" aria-label="Search foods" autocomplete="off"><button type="button" class="btn ghost" id="fsclose">Close</button></div>
     <div class="fsres" id="fsres">${fsResults(fs.q || "")}</div><div class="fsres" id="fsb"></div>
@@ -2200,12 +2208,13 @@ function bindFsItems() {
 function bindFoodSearch(D) {
   const open = document.getElementById("fsopen");
   if (open) open.onclick = () => { S.fs = { d: D.d, q: "" }; S.est = null; render(); document.getElementById("fs-q")?.focus(); };
+  const mo = document.getElementById("mmopen"); if (mo) mo.onclick = () => { S.addSlot = null; S.fs = { d: D.d, q: "", mymeals: true }; S.est = null; render(); document.getElementById("fsbox")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
   const so = document.getElementById("scanopen"); if (so) so.onclick = () => openScanner(D.d);
   const q = document.getElementById("fs-q");
   if (q) { q.oninput = () => { S.fs.q = q.value; document.getElementById("fsres").innerHTML = fsResults(q.value); bindFsItems(); }; q.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); main.querySelector("[data-fsi]")?.click(); } }; }
   bindFsItems();
   const c = document.getElementById("fsclose"); if (c) c.onclick = () => { S.fs = null; S.addSlot = null; render(); };
-  const b = document.getElementById("fsback"); if (b) b.onclick = () => { S.fs = { d: S.fs.d, q: S.fs.q || "" }; render(); document.getElementById("fs-q")?.focus(); };
+  const b = document.getElementById("fsback"); if (b) b.onclick = () => { S.fs = S.fs.back === "mymeals" ? { d: S.fs.d, q: "", mymeals: true, slot: S.fs.slot } : { d: S.fs.d, q: S.fs.q || "" }; render(); document.getElementById("fs-q")?.focus(); };
   const lb = document.getElementById("fslabel"); if (lb) lb.onclick = () => openScanner(D.d, "label");
   const amt = document.getElementById("fs-amt"), un = document.getElementById("fs-unit");
   if (amt) { amt.oninput = () => { S.fs.amt = amt.value; document.getElementById("fs-prev").innerHTML = prevHtml(portion(S.fs.pick, S.fs.amt, S.fs.unit)); main.querySelectorAll("[data-fsq]").forEach(x => x.setAttribute("aria-pressed", +x.dataset.fsq === +amt.value)); }; amt.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); addFood(D); } }; }
@@ -2228,7 +2237,7 @@ function addFood(D) {
   meals.push({ name: name.slice(0, 80), ...pr, src: it.from || (it.hist ? "saved" : it.src), ...(fid ? { fid } : {}), slot });
   D.e.meals = meals;
   if (fid) saveFood(fid, it);
-  S.fs = { d: D.d, q: "" };
+  S.fs = fs.back === "mymeals" ? { d: D.d, q: "", mymeals: true, slot: fs.slot } : { d: D.d, q: "" };
   toast(`Added ${f0(pr.cal)} cal. Save the day to keep it.`);
   render();
 }
@@ -2251,11 +2260,15 @@ function findFood(name) {
   if (!FOODIX) { FOODIX = new Map(); foodDb().forEach(it => { if (!FOODIX.has(it.name)) FOODIX.set(it.name, it); }); }
   return FOODIX.get(name) || myFoods().find(it => it.name === name && !it.hist) || null;
 }
-const partFrom = ([n, amt, neg, unit]) => { const it = findFood(n); return it ? { it, amt: amt ?? 1, unit: unit || (it.serv ? "serv" : "g"), neg: !!neg } : null; };
+const partSnap = it => { const o = {}; ["serv", "per100", "brand"].forEach(k => { if (it[k] != null) o[k] = it[k]; }); return o; };
+const partTuple = pt => [pt.it.name, +pt.amt || 0, pt.neg ? 1 : 0, pt.unit === "serv" ? null : pt.unit, partSnap(pt.it)];
+const partFrom = ([n, amt, neg, unit, snap]) => { const it = snap && (snap.serv || snap.per100) ? { name: n, ...snap } : findFood(n); return it ? { it, amt: amt ?? 1, unit: unit || (it.serv ? "serv" : "g"), neg: !!neg } : null; };
 function buildTotal(parts) {
   const t = { cal: 0, p: 0, c: 0, f: 0 };
-  parts.forEach(pt => { const pr = portion(pt.it, pt.amt, pt.unit); if (pr) for (const k in t) t[k] += pt.neg ? -pr[k] : pr[k]; });
+  const mt = {};
+  parts.forEach(pt => { const pr = portion(pt.it, pt.amt, pt.unit); if (pr) { for (const k in t) t[k] += pt.neg ? -pr[k] : pr[k]; MICROS.forEach(([mk]) => { if (pr[mk] != null) mt[mk] = (mt[mk] || 0) + (pt.neg ? -pr[mk] : pr[mk]); }); } });
   for (const k in t) t[k] = Math.max(0, Math.round(t[k]));
+  for (const k in mt) t[k] = Math.max(0, k === "na" ? Math.round(mt[k]) : Math.round(mt[k] * 10) / 10);
   return t;
 }
 function presetItems() {
@@ -2263,6 +2276,7 @@ function presetItems() {
 }
 function startBuild(name, parts) { S.fs = { d: S.fs.d, q: S.fs.q || "", build: { name, parts: parts.filter(Boolean), add: null, bq: "" } }; render(); }
 function customize(it) {
+  if (it.from === "meal" && it.id && S.foods[it.id]) return editMeal(it.id);
   if (it.parts?.length) return startBuild(it.preset ? it.name : it.name, it.parts.map(partFrom));
   startBuild(`${it.name} (custom)`, [{ it, amt: S.fs.unit && it === S.fs.pick ? num(S.fs.amt) || 1 : 1, unit: S.fs.unit && it === S.fs.pick ? S.fs.unit : (it.serv ? "serv" : "g"), neg: false }]);
 }
@@ -2299,7 +2313,7 @@ function bindBuildResults() {
     const it = S.fbList[+x.dataset.fbi], b = S.fs.build; if (!it) return;
     const d = defAmt(it);
     b.parts.push({ it, amt: d.amt, unit: d.unit, neg: b.add === "neg" });
-    if (!b.name || /\(custom\)$/.test(b.name) && b.parts.length === 1) b.name = `${it.name} (custom)`;
+    if (b.kind !== "meal" && (!b.name || /\(custom\)$/.test(b.name) && b.parts.length === 1)) b.name = `${it.name} (custom)`;
     b.add = null; b.bq = ""; render();
   });
 }
@@ -2307,13 +2321,15 @@ function finishBuild(D, addIt) {
   const b = S.fs.build, name = (document.getElementById("fb-name")?.value || b.name || "").trim();
   if (!b.parts.length) { toast("Add at least one item."); return; }
   if (!name) { toast("Give the build a name."); document.getElementById("fb-name")?.focus(); return; }
-  const it = { name: name.slice(0, 80), serv: { ...buildTotal(b.parts), txt: "1 build" }, src: "build", from: "build", parts: b.parts.map(pt => [pt.it.name, +pt.amt || 0, pt.neg ? 1 : 0, ...(pt.unit === "serv" ? [] : [pt.unit])]) };
+  const it = { name: name.slice(0, 80), serv: { ...buildTotal(b.parts), txt: "1 build" }, src: "build", from: "build", parts: b.parts.map(partTuple) };
   it.id = foodId(it);
   if (addIt) { S.fs = { d: S.fs.d, q: "", pick: it, unit: "serv", amt: 1 }; addFood(D); }
   else { saveFood(it.id, it); S.fs = { d: S.fs.d, q: "" }; toast(`Saved "${it.name}" to your foods.`); render(); }
 }
 function bindBuild(D) {
+  if (S.fs?.mymeals && !S.fs.build) return bindMyMeals(D);
   const b = S.fs?.build; if (!b) return;
+  if (b.kind === "meal") return bindMealBuild(D);
   const nm = document.getElementById("fb-name"); if (nm) nm.oninput = () => { b.name = nm.value; };
   document.getElementById("fbcancel").onclick = () => { S.fs = { d: S.fs.d, q: S.fs.q || "" }; render(); };
   main.querySelectorAll("[data-fbp]").forEach(x => x.onclick = () => { const [n, ps] = PRESETS[+x.dataset.fbp]; startBuild(n, ps.map(partFrom)); });
@@ -2335,6 +2351,123 @@ function bindBuild(D) {
   document.getElementById("fbsave").onclick = () => finishBuild(D, false);
 }
 
+// ----- My meals (like Cronometer recipes): several foods with amounts, saved once, logged again in one tap.
+// Stored with your foods as from:"meal" with parts (each part keeps a copy of its numbers so nothing goes missing),
+// yield = how many servings the whole thing makes, serv = one serving. Private: meals never go to the shared list.
+const myMeals = () => Object.entries(S.foods || {}).filter(([, v]) => v && !v.gone && v.from === "meal" && v.serv)
+  .map(([id, v]) => ({ ...v, id, lc: String(v.name || "").toLowerCase(), src: "mine" }))
+  .sort((a, b) => String(b.last || "").localeCompare(String(a.last || "")) || (b.uses || 0) - (a.uses || 0));
+const mealServ = (parts, y) => { const t = buildTotal(parts), out = { txt: y > 1 ? `1/${y} of recipe` : "whole meal" };
+  for (const k in t) out[k] = y > 1 ? (["cal", "p", "c", "f", "na"].includes(k) ? Math.round(t[k] / y) : Math.round(t[k] / y * 10) / 10) : t[k]; return out; };
+function newMeal(parts, name) { S.fs = { d: S.fs.d, q: "", mymeals: true, build: { kind: "meal", name: name || "", parts: parts || [], yield: 1, add: null, bq: "" } }; render(); if (!name) setTimeout(() => document.getElementById("fb-name")?.focus(), 50); }
+function editMeal(id) {
+  const v = S.foods[id]; if (!v) return;
+  newMeal((v.parts || []).map(partFrom).filter(Boolean), v.name);
+  Object.assign(S.fs.build, { id, yield: v.yield || 1 }); render();
+}
+// a logged item becomes a part exactly as it was logged
+const loggedPart = mm => {
+  // logged from a saved food with a plain amount ("Banana, 120 g"): keep the real food so the amount stays adjustable
+  const f = mm.fid && S.foods[mm.fid], m = String(mm.name || "").match(/, ([\d.]+) (g|oz|servings?)$/);
+  if (f && !f.gone && !mm.orig && m && (f.serv || f.per100)) { const it = { ...f, id: mm.fid }, unit = m[2].startsWith("serv") ? "serv" : m[2]; if (units(it).some(([k]) => k === unit)) return { it, amt: +m[1], unit, neg: false }; }
+  const serv = { txt: "as logged" }; MKEYS.forEach(k => { if (num(mm[k]) != null) serv[k] = num(mm[k]); }); return { it: { name: String(mm.name || "Food").slice(0, 80), serv }, amt: 1, unit: "serv", neg: false }; };
+function myMealsHtml() {
+  const L = S.mmList = myMeals(), D = draft(), ms = Array.isArray(D.e.meals) ? D.e.meals : [];
+  const from = SLOTS.map(([k, l]) => [k, l, ms.filter(m => (SLOTS.some(([q]) => q === m.slot) ? m.slot : "none") === k && num(m.cal) != null)]).filter(x => x[2].length);
+  const slotL = (fsSlotPick() === "none" ? "Uncategorized" : (SLOTS.find(([k]) => k === fsSlotPick()) || [, ""])[1]);
+  return `<div class="fshead"><div><b>My meals</b><div class="muted" style="font-size:12px">Save a meal or recipe once, log it again in one tap.</div></div><button type="button" class="btn ghost" id="fsclose">Close</button></div>
+    ${L.length ? `<div class="field"><span class="label">Log to</span><div class="chips slotpick">${SLOTS.map(([k, l]) => `<button type="button" class="chip" data-mmslot="${k}" aria-pressed="${fsSlotPick() === k}">${l === "Uncategorized" ? "Uncat." : l}</button>`).join("")}</div></div>
+    <div class="mmlist">${L.map((it, i) => `<div class="mmrow"><button type="button" class="mmname" data-mmpick="${i}"><span>${esc(it.name)}</span><small>${f0(it.serv.cal)} cal · ${f0(it.serv.p)}p ${f0(it.serv.c)}c ${f0(it.serv.f)}f ${it.yield > 1 ? `per serving (makes ${it.yield})` : ""} · ${(it.parts || []).length} item${(it.parts || []).length === 1 ? "" : "s"}</small></button><button type="button" class="btn primary mmlog" data-mmlog="${i}" aria-label="Log 1 serving of ${esc(it.name)} to ${esc(slotL)}">+ Log</button><button type="button" class="linkbtn" data-mmedit="${i}">Edit</button></div>`).join("")}</div>
+    <p class="muted" style="margin:0;font-size:12px">+ Log adds 1 serving to ${esc(slotL)}. Tap a name to pick how much.</p>` : `<p class="muted" style="margin:0;font-size:14px">No saved meals yet. Build one from foods, or save a meal you already logged.</p>`}
+    <div class="chips"><button type="button" class="btn" id="mmnew">+ New meal</button></div>
+    ${from.length ? `<div class="field"><span class="label">Save what you logged ${D.d === today() ? "today" : "this day"} as a meal</span><div class="chips">${from.map(([k, l, list]) => `<button type="button" class="chip" data-mmfrom="${k}">${l} · ${list.length} item${list.length === 1 ? "" : "s"}</button>`).join("")}</div></div>` : ""}`;
+}
+const fsSlotPick = () => S.fs?.slot || defSlot(S.fs?.d || today());
+function logMeal(D, it, amt) {
+  const keep = { ...S.fs };
+  S.fs = { d: D.d, q: "", pick: it, unit: "serv", amt: amt || 1, slot: fsSlotPick() };
+  addFood(D);
+  S.fs = { d: D.d, q: "", mymeals: true, slot: keep.slot }; render();
+}
+function mealBuildHtml() {
+  const b = S.fs.build, y = Math.max(1, Math.round(num(b.yield) || 1));
+  const rows = b.parts.map((pt, i) => {
+    const pr = portion(pt.it, pt.amt, pt.unit), U = units(pt.it);
+    const q = pt.unit === "serv" ? [0.5, 1, 2] : [];
+    return `<div class="fbpart"><div class="fbname"><span>${esc(pt.it.name)}</span><button type="button" class="linkbtn" data-fbr="${i}" aria-label="Remove ${esc(pt.it.name)}">Remove</button></div>
+      <div class="fbctl"><input type="number" inputmode="decimal" step="any" min="0" value="${esc(pt.amt)}" data-fba="${i}" aria-label="Amount of ${esc(pt.it.name)}">${U.length > 1 ? `<select data-fbu="${i}" aria-label="Unit for ${esc(pt.it.name)}">${U.map(([k, l]) => `<option value="${k}" ${k === pt.unit ? "selected" : ""}>${esc(k === "serv" ? (servTxt(pt.it) ? `× ${servTxt(pt.it)}` : "servings") : l)}</option>`).join("")}</select>` : `<span class="muted" style="font-size:12px">${esc(pt.unit === "serv" ? (pt.it.serv?.txt === "as logged" ? "× as logged" : partUnit(pt)) : pt.unit)}</span>`}
+      ${q.map(v => `<button type="button" class="chip" data-fbx="${i}:${v}" aria-pressed="${+pt.amt === v}">${v === 0.5 ? "½" : v}×</button>`).join("")}
+      <span class="mono fbcal" data-fbc="${i}">${pr ? f0(pr.cal) + " cal" : "–"}</span></div></div>`;
+  }).join("");
+  const adder = b.add ? `<div class="fshead"><input id="fb-q" type="search" value="${esc(b.bq)}" placeholder="Add a food, e.g. chicken breast, rice" aria-label="Search foods to add" autocomplete="off"><button type="button" class="btn ghost" id="fbqx">Done</button></div><div class="fsres" id="fbres">${buildResults(b.bq)}</div>`
+    : `<div class="chips"><button type="button" class="btn" id="fbadd">+ Add food</button></div>`;
+  return `<div class="fshead"><input id="fb-name" type="text" value="${esc(b.name)}" placeholder="Name this meal, e.g. Protein oats" aria-label="Meal name" maxlength="80"><button type="button" class="btn ghost" id="fbcancel">Back</button></div>
+    <div class="fbparts">${rows || `<p class="muted" style="margin:0;font-size:14px">Add each food with how much goes in. For a recipe, enter the whole batch, then say how many servings it makes.</p>`}</div>
+    ${adder}
+    <div class="mmyield"><span>Makes</span><button type="button" class="chip" data-mmy="-1" aria-label="Fewer servings">−</button><input id="mm-yield" type="number" inputmode="numeric" min="1" max="50" step="1" value="${y}" aria-label="Servings this makes"><button type="button" class="chip" data-mmy="1" aria-label="More servings">+</button><span>serving${y === 1 ? "" : "s"}</span></div>
+    <div class="sum" id="fb-sum">${mealSum(b)}</div>
+    <div class="chips"><button type="button" class="btn primary" id="mmsave">${b.id ? "Save changes" : "Save meal"}</button><button type="button" class="btn" id="mmsavelog">Save and log 1 serving</button>${b.id ? `<button type="button" class="linkbtn danger" id="mmdel">Delete meal</button>` : ""}</div>`;
+}
+function mealSum(b) {
+  const y = Math.max(1, Math.round(num(b.yield) || 1)), t = buildTotal(b.parts), s = mealServ(b.parts, y);
+  return y > 1 ? `<span>Whole recipe ${f0(t.cal)} cal</span><b>1 serving: ${f0(s.cal)} cal · ${s.p}p ${s.c}c ${s.f}f</b>` : `<span>Total</span><b>${f0(t.cal)} cal · ${t.p}p ${t.c}c ${t.f}f</b>`;
+}
+async function saveMeal(D, logIt) {
+  const b = S.fs.build, name = (document.getElementById("fb-name")?.value || b.name || "").trim().slice(0, 80);
+  const parts = b.parts.filter(pt => num(pt.amt) > 0);
+  if (!parts.length) { toast("Add at least one food."); return; }
+  if (!name) { toast("Give the meal a name."); document.getElementById("fb-name")?.focus(); return; }
+  const y = clamp(Math.round(num(b.yield) || 1), 1, 50);
+  let id = b.id; if (!id) { id = "m-" + slug(name); let n = 2; while (S.foods[id] && !S.foods[id].gone) id = "m-" + slug(name) + "-" + n++; }
+  const prev = S.foods[id] || {};
+  const doc = { name, from: "meal", serv: mealServ(parts, y), yield: y, parts: parts.map(partTuple), uses: prev.gone ? 0 : prev.uses || 0, last: prev.last || today() };
+  S.foods[id] = doc;
+  try { if (S.store) await S.store.doc("foods/" + id).set(doc); else { const o = local.read(); o.foods = S.foods; local.write(o); } } catch { toast("Couldn't save the meal."); return; }
+  if (logIt) { logMeal(D, { ...doc, id }, 1); return; }
+  S.fs = { d: S.fs.d, q: "", mymeals: true, slot: S.fs.slot }; toast(`Saved "${name}" to My meals.`); render();
+}
+async function deleteMeal(id) {
+  const v = S.foods[id]; if (!v) return;
+  // kept as a marker so another device's copy doesn't bring it back when accounts sync
+  S.foods[id] = { name: v.name, from: "meal", gone: 1, last: today() };
+  try { if (S.store) await S.store.doc("foods/" + id).set(S.foods[id]); else { const o = local.read(); o.foods = S.foods; local.write(o); } } catch {}
+  S.fs = { d: S.fs.d, q: "", mymeals: true, slot: S.fs.slot }; toast(`Deleted "${v.name}".`); render();
+}
+function bindMyMeals(D) {
+  main.querySelectorAll("[data-mmslot]").forEach(x => x.onclick = () => { S.fs.slot = x.dataset.mmslot; render(); });
+  main.querySelectorAll("[data-mmlog]").forEach(x => x.onclick = () => { const it = S.mmList[+x.dataset.mmlog]; if (it) logMeal(D, it, 1); });
+  main.querySelectorAll("[data-mmpick]").forEach(x => x.onclick = () => { const it = S.mmList[+x.dataset.mmpick]; if (!it) return; S.fs = { d: D.d, q: "", pick: it, unit: "serv", amt: 1, slot: S.fs.slot, back: "mymeals" }; render(); document.getElementById("fs-amt")?.select(); });
+  main.querySelectorAll("[data-mmedit]").forEach(x => x.onclick = () => { const it = S.mmList[+x.dataset.mmedit]; if (it) editMeal(it.id); });
+  main.querySelectorAll("[data-mmfrom]").forEach(x => x.onclick = () => { const k = x.dataset.mmfrom, ms = Array.isArray(D.e.meals) ? D.e.meals : [];
+    const list = ms.filter(m => (SLOTS.some(([q]) => q === m.slot) ? m.slot : "none") === k && num(m.cal) != null);
+    newMeal(list.map(loggedPart), ""); });
+  const nw = document.getElementById("mmnew"); if (nw) nw.onclick = () => { newMeal([], ""); S.fs.build.add = "add"; render(); document.getElementById("fb-q")?.focus(); };
+}
+function bindMealBuild(D) {
+  const b = S.fs.build;
+  const nm = document.getElementById("fb-name"); if (nm) nm.oninput = () => { b.name = nm.value; };
+  document.getElementById("fbcancel").onclick = () => { S.fs = { d: S.fs.d, q: "", mymeals: true, slot: S.fs.slot }; render(); };
+  main.querySelectorAll("[data-fbr]").forEach(x => x.onclick = () => { b.parts.splice(+x.dataset.fbr, 1); render(); });
+  main.querySelectorAll("[data-fbx]").forEach(x => x.onclick = () => { const [i, v] = x.dataset.fbx.split(":"); b.parts[+i].amt = +v; render(); });
+  main.querySelectorAll("[data-fbu]").forEach(x => x.onchange = () => { const pt = b.parts[+x.dataset.fbu]; Object.assign(pt, defAmt(pt.it, x.value)); render(); });
+  main.querySelectorAll("[data-fba]").forEach(x => x.oninput = () => {
+    const i = +x.dataset.fba, pt = b.parts[i]; pt.amt = x.value; const pr = portion(pt.it, pt.amt, pt.unit);
+    main.querySelector(`[data-fbc="${i}"]`).textContent = pr ? f0(pr.cal) + " cal" : "–";
+    main.querySelectorAll(`[data-fbx^="${i}:"]`).forEach(c => c.setAttribute("aria-pressed", +c.dataset.fbx.split(":")[1] === +x.value));
+    document.getElementById("fb-sum").innerHTML = mealSum(b);
+  });
+  const yi = document.getElementById("mm-yield"); if (yi) yi.oninput = () => { b.yield = yi.value; document.getElementById("fb-sum").innerHTML = mealSum(b); };
+  main.querySelectorAll("[data-mmy]").forEach(x => x.onclick = () => { b.yield = clamp(Math.round(num(b.yield) || 1) + +x.dataset.mmy, 1, 50); render(); });
+  const ad = document.getElementById("fbadd"); if (ad) ad.onclick = () => { b.add = "add"; render(); document.getElementById("fb-q")?.focus(); };
+  const qx = document.getElementById("fbqx"); if (qx) qx.onclick = () => { b.add = null; b.bq = ""; render(); };
+  const q = document.getElementById("fb-q");
+  if (q) { q.oninput = () => { b.bq = q.value; document.getElementById("fbres").innerHTML = buildResults(q.value); bindBuildResults(); }; q.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); main.querySelector("[data-fbi]")?.click(); } }; }
+  bindBuildResults();
+  document.getElementById("mmsave").onclick = () => saveMeal(D, false);
+  document.getElementById("mmsavelog").onclick = () => saveMeal(D, true);
+  const dl = document.getElementById("mmdel"); if (dl) dl.onclick = () => { if (dl.dataset.sure) deleteMeal(b.id); else { dl.dataset.sure = 1; dl.textContent = "Tap again to delete"; } };
+}
+
 async function saveFood(id, it) {
   const prev = S.foods[id] || {};
   const doc = { name: String(it.name).slice(0, 80), from: it.from || it.src, uses: (prev.uses || 0) + 1, last: today() };
@@ -2343,6 +2476,7 @@ async function saveFood(id, it) {
   if (it.per100) doc.per100 = it.per100;
   if (it.serv) doc.serv = it.serv;
   if (it.parts) doc.parts = it.parts;
+  if (it.yield) doc.yield = it.yield;
   S.foods[id] = doc;
   try { if (S.store) await S.store.doc("foods/" + id).set(doc); else { const o = local.read(); o.foods = S.foods; local.write(o); } } catch {}
   if (it.src !== "community") shareFood(id, doc);
@@ -3717,7 +3851,7 @@ function macroLeft(dv, tgt) {
 }
 // ----- personal touches: usuals, event countdown, pattern nudges, weekly recap -----
 function usuals() {
-  return Object.entries(S.foods || {}).filter(([, v]) => (v.uses || 0) >= 2 && (v.serv || v.per100))
+  return Object.entries(S.foods || {}).filter(([, v]) => v && !v.gone && (v.uses || 0) >= 2 && (v.serv || v.per100))
     .sort((a, b) => (b[1].uses || 0) - (a[1].uses || 0) || String(b[1].last || "").localeCompare(String(a[1].last || ""))).slice(0, 6)
     .map(([id, v]) => ({ ...v, id, lc: String(v.name || "").toLowerCase(), src: "mine" }));
 }
@@ -5052,6 +5186,7 @@ function vFood() {
   <section class="card view" style="gap:12px">${zh(1, "Add food", "search, scan, snap")}
     <div class="chips">
       <button type="button" class="btn primary" id="fsopen">Search</button>
+      <button type="button" class="btn" id="mmopen">My meals</button>
       <label class="btn" for="quickscan" data-quickscan>Scan barcode</label>
       ${S.sample && S.imgOK ? `<label class="btn" for="f-photo" style="display:inline-flex;align-items:center;gap:6px">Photo</label><input id="f-photo" type="file" accept="image/*" multiple hidden>` : ""}
       ${S.sample ? `<button type="button" class="btn" id="describe">Describe it</button>` : ""}
