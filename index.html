@@ -2779,16 +2779,27 @@ function webSample() {
     img.onload = () => { const k = Math.min(1, 1568 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.85).split(",")[1]); };
     img.onerror = () => { URL.revokeObjectURL(url); rej({ code: "bad_image", message: "Couldn't read that photo." }); }; img.src = url; });
-  async function call(payload, onDelta, signal) {
+  // Remember the last failure's details, so the error message can say what actually went wrong.
+  const fail = e => { window.__aiErr = [e.code, e.message].filter(Boolean).join(": ").slice(0, 140); return e; };
+  async function call1(payload, onDelta, signal, got) {
     let resp; try { resp = await fetch("/api/claude", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal }); }
-    catch (e) { throw { code: e?.name === "AbortError" ? "aborted" : "network", message: "No connection." }; }
-    if (!resp.ok) { const j = await resp.json().catch(() => ({})); throw { code: j.error === "no_key" ? "not_granted" : resp.status === 429 ? "rate_limited" : j.error || "failed", message: j.message || "" }; }
+    catch (e) { throw fail({ code: e?.name === "AbortError" ? "aborted" : "network", message: "No connection." }); }
+    if (!resp.ok) { const j = await resp.json().catch(() => ({})); throw fail({ code: j.error === "no_key" ? "not_granted" : resp.status === 429 ? "rate_limited" : j.error || "failed", message: j.message || `HTTP ${resp.status}` }); }
     const rd = resp.body.getReader(), dec = new TextDecoder(); let buf = "", done = null;
-    for (;;) { const { value, done: end } = await rd.read(); if (end) break; buf += dec.decode(value, { stream: true });
-      let i; while ((i = buf.indexOf("\n\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 2); if (!line.startsWith("data: ")) continue;
-        const ev = JSON.parse(line.slice(6)); if (ev.d) onDelta(ev.d); if (ev.done) done = ev.done; if (ev.error) throw { code: ev.error, message: ev.message }; } }
-    if (!done) throw { code: "failed", message: "The reply was cut off." };
+    try {
+      for (;;) { const { value, done: end } = await rd.read(); if (end) break; buf += dec.decode(value, { stream: true });
+        let i; while ((i = buf.indexOf("\n\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 2); if (!line.startsWith("data: ")) continue;
+          const ev = JSON.parse(line.slice(6)); if (ev.d) { got.text = true; onDelta(ev.d); } if (ev.done) done = ev.done; if (ev.error) throw fail({ code: ev.error, message: ev.message }); } }
+    } catch (e) { if (e?.code) throw e; throw fail({ code: e?.name === "AbortError" ? "aborted" : "failed", message: "The connection dropped." }); }
+    if (!done) throw fail({ code: "failed", message: "The reply was cut off." });
+    window.__aiErr = "";
     return done;
+  }
+  // One quiet retry when a call fails before any words came back (a dropped connection, a hiccup on the server).
+  async function call(payload, onDelta, signal) {
+    const got = { text: false };
+    try { return await call1(payload, onDelta, signal, got); }
+    catch (e) { if (got.text || ["aborted", "rate_limited", "not_granted", "bad_key", "refused"].includes(e?.code)) throw e; return await call1(payload, onDelta, signal, got); }
   }
   async function sample(input, opts = {}) {
     let msgs = typeof input === "string" ? [{ role: "user", content: input }] : input.map(m => ({ role: m.role, content: m.content }));
@@ -3023,7 +3034,7 @@ function banner(t) { const b = document.getElementById("banner"); b.hidden = !t;
 let toastT; function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2400); }
 const errCopy = c => ({ not_granted: "Claude estimates are turned off for this page. You can allow them from the page's permissions.", rate_limited: "Too many estimates right now. Try again in a minute.",
   image_rejected: "That photo couldn't be read. Try a JPEG or PNG.", invalid_json: "The estimate came back garbled. Try again.", refused: "Claude couldn't estimate that one. Try a different photo or description.",
-  session_expired: "Sign in to claude.ai again, then retry." }[c] || "The estimate didn't come through. Try again.");
+  session_expired: "Sign in to claude.ai again, then retry." }[c] || `The estimate didn't come through. Try again.${window.__aiErr ? ` (${window.__aiErr})` : ""}`);
 
 // ---------- views ----------
 const main = document.getElementById("main");

@@ -27,25 +27,40 @@ export default async (req) => {
   const stream = new ReadableStream({
     async start(ctrl) {
       const send = o => ctrl.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
-      try {
-        const s = client.beta.messages.stream({
-          model: MODEL,
-          max_tokens: 16000,
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-          thinking: { type: "adaptive" },
-          output_config: { effort: body.effort === "medium" ? "medium" : "low" },
-          ...(body.system ? { system: String(body.system) } : {}),
-          ...(tools?.length ? { tools } : {}),
-          messages,
-        });
-        s.on("text", delta => send({ d: delta }));
+      // Thinking can run quietly for a while before any text: a comment line every 8 s keeps the connection from idling out.
+      const ping = setInterval(() => { try { ctrl.enqueue(enc.encode(": ping\n\n")); } catch {} }, 8000);
+      const base = {
+        model: MODEL,
+        max_tokens: 16000,
+        thinking: { type: "adaptive" },
+        output_config: { effort: body.effort === "medium" ? "medium" : "low" },
+        ...(body.system ? { system: String(body.system) } : {}),
+        ...(tools?.length ? { tools } : {}),
+        messages,
+      };
+      let sent = false;
+      const run = async (withFallback) => {
+        const s = withFallback
+          ? client.beta.messages.stream({ ...base, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" })
+          : client.messages.stream(base);
+        s.on("text", delta => { sent = true; send({ d: delta }); });
         const msg = await s.finalMessage();
         send({ done: { content: msg.content, stop_reason: msg.stop_reason } });
+      };
+      try {
+        try { await run(true); }
+        catch (err) {
+          // One plain retry (no fallback beta) when nothing has streamed yet and it wasn't a key or rate-limit problem.
+          if (sent || err?.status === 401 || err?.status === 429) throw err;
+          console.error("claude: first try failed, retrying plain:", err?.status, String(err?.message || err).slice(0, 300));
+          await run(false);
+        }
       } catch (err) {
         const status = err?.status;
-        send({ error: status === 429 ? "rate_limited" : status === 401 ? "bad_key" : status === 400 ? "bad_request" : "failed", message: String(err?.message || err).slice(0, 300) });
+        console.error("claude: failed:", status, String(err?.message || err).slice(0, 500));
+        send({ error: status === 429 ? "rate_limited" : status === 401 ? "bad_key" : status === 400 ? "bad_request" : "failed", message: `${status || ""} ${String(err?.message || err)}`.trim().slice(0, 300) });
       }
+      clearInterval(ping);
       ctrl.close();
     },
   });
