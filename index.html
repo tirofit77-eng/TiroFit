@@ -2772,7 +2772,7 @@ function webSample() {
   const toB64 = blob => new Promise((res, rej) => { const img = new Image(), url = URL.createObjectURL(blob);
     img.onload = () => { const k = Math.min(1, 1568 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.85).split(",")[1]); };
-    img.onerror = () => { URL.revokeObjectURL(url); rej({ code: "bad_image", message: "Couldn't read that photo." }); }; img.src = url; });
+    img.onerror = () => { URL.revokeObjectURL(url); window.__aiErr = "bad_image: the photo wouldn't open"; rej({ code: "bad_image", message: "Couldn't read that photo." }); }; img.src = url; });
   // Remember the last failure's details, so the error message can say what actually went wrong.
   const fail = e => { window.__aiErr = [e.code, e.message].filter(Boolean).join(": ").slice(0, 140); return e; };
   async function call1(payload, onDelta, signal, got) {
@@ -2796,6 +2796,7 @@ function webSample() {
     catch (e) { if (got.text || ["aborted", "rate_limited", "not_granted", "bad_key", "refused"].includes(e?.code)) throw e; return await call1(payload, onDelta, signal, got); }
   }
   async function sample(input, opts = {}) {
+    window.__aiErr = "";
     let msgs = typeof input === "string" ? [{ role: "user", content: input }] : input.map(m => ({ role: m.role, content: m.content }));
     if (opts.images?.length) { const imgs = await Promise.all(opts.images.slice(0, 4).map(toB64)); const last = msgs[msgs.length - 1];
       last.content = [...imgs.map(d => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: d } })), { type: "text", text: String(last.content) }]; }
@@ -2824,7 +2825,7 @@ function webSample() {
     const inp = typeof input === "string" ? input + add : input.map((m, i) => i === input.length - 1 ? { ...m, content: m.content + add } : m);
     const r = await sample(inp, opts), t = r.text.replace(/^```(?:json)?\s*|\s*```$/g, "");
     const a = t.search(/[\[{]/), b = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]"));
-    try { return JSON.parse(a >= 0 && b > a ? t.slice(a, b + 1) : t); } catch { throw { code: "unreadable", message: "Couldn't read the answer." }; }
+    try { return JSON.parse(a >= 0 && b > a ? t.slice(a, b + 1) : t); } catch { window.__aiErr = `unreadable: ${(t || "empty reply").slice(0, 80)}`; throw { code: "unreadable", message: "Couldn't read the answer." }; }
   };
   sample.limits = async () => ({ images: { maxCount: 4 } });
   return sample;
@@ -3028,7 +3029,7 @@ function banner(t) { const b = document.getElementById("banner"); b.hidden = !t;
 let toastT; function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2400); }
 const errCopy = c => ({ not_granted: "Claude estimates are turned off for this page. You can allow them from the page's permissions.", rate_limited: "Too many estimates right now. Try again in a minute.",
   image_rejected: "That photo couldn't be read. Try a JPEG or PNG.", invalid_json: "The estimate came back garbled. Try again.", refused: "Claude couldn't estimate that one. Try a different photo or description.",
-  session_expired: "Sign in to claude.ai again, then retry." }[c] || `The estimate didn't come through. Try again.${window.__aiErr ? ` (${window.__aiErr})` : ""}`);
+  session_expired: "Sign in to claude.ai again, then retry." }[c] || `The estimate didn't come through. Try again. (${window.__aiErr || "no details"})`);
 
 // ---------- views ----------
 const main = document.getElementById("main");
@@ -3518,7 +3519,7 @@ For each item:
 Reply with only JSON: {"items":[{"i": number from the list, "eaten": number 0 to 1, "grease": grams, "left": "under 8 words on what's left, or empty"}], "note": "one short, friendly sentence"}`, { images, modelTier: "default" });
     const res = (Array.isArray(out?.items) ? out.items : []).map(r => ({ i: +r.i, eaten: clamp(+r.eaten, 0, 1), grease: clamp(Math.round(+r.grease || 0), 0, 80), left: String(r.left || "").slice(0, 60) })).filter(r => items.some(([, i]) => i === r.i) && isFinite(r.eaten));
     S.lo = res.length ? { d: D.d, slot: k, res, note: String(out.note || "").slice(0, 160), photo: await thumb } : { d: D.d, slot: k, err: "I couldn't match the photo to this meal. Try a closer shot of the plate." };
-  } catch (err) { S.lo = { d: D.d, slot: k, err: errCopy(err?.code) }; }
+  } catch (err) { if (!err?.code) window.__aiErr = `app: ${String(err?.message || err).slice(0, 100)}`; S.lo = { d: D.d, slot: k, err: errCopy(err?.code) }; }
   render();
 }
 document.addEventListener("click", ev => {
