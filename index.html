@@ -3048,7 +3048,7 @@ function banner(t) { const b = document.getElementById("banner"); b.hidden = !t;
 let toastT; function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2400); }
 const errCopy = c => ({ not_granted: "Claude estimates are turned off for this page. You can allow them from the page's permissions.", rate_limited: "Too many estimates right now. Try again in a minute.",
   image_rejected: "That photo couldn't be read. Try a JPEG or PNG.", invalid_json: "The estimate came back garbled. Try again.", refused: "Claude couldn't estimate that one. Try a different photo or description.",
-  session_expired: "Sign in to claude.ai again, then retry." }[c] || `The estimate didn't come through. Try again. (${window.__aiErr || "no details"})`);
+  session_expired: "Sign in to claude.ai again, then retry." }[c] || (/credit balance is too low/i.test(window.__aiErr || "") ? "The AI is out of credit. Add credit to the Anthropic account behind the app's key, then try again." : `The estimate didn't come through. Try again. (${window.__aiErr || "no details"})`));
 
 // ---------- views ----------
 const main = document.getElementById("main");
