@@ -1276,9 +1276,11 @@ function derive(e) {
   // Only macros typed in? Work food calories out from them (4/4/9).
   const fromMacros = food == null && (p != null || c != null || f != null) ? Math.round((p || 0) * 4 + (c || 0) * 4 + (f || 0) * 9) : null;
   const cal = hasNew || fromMacros != null ? (food ?? fromMacros ?? 0) + alcCal + after : num(e.cal);
-  const micro = {}, withMicro = meals.filter(m => MICROS.some(([k]) => num(m[k]) != null)).length;
-  let estN = 0; const est = meals.map(m => { const o = microGuess(m); if (o) estN++; return o; });
-  MICROS.forEach(([k]) => { const vs = meals.map((m, i) => num(m[k]) ?? est[i]?.[k] ?? null).filter(v => v != null); micro[k] = vs.length ? Math.round(sum(vs)) : null; });
+  // Already-logged foods with an impossible sodium number count as estimated instead of adding 100,000+ mg to the day.
+  const mm = meals.map(saneMicros);
+  const micro = {}, withMicro = mm.filter(m => MICROS.some(([k]) => num(m[k]) != null)).length;
+  let estN = 0; const est = mm.map(m => { const o = microGuess(m); if (o) estN++; return o; });
+  MICROS.forEach(([k]) => { const vs = mm.map((m, i) => num(m[k]) ?? est[i]?.[k] ?? null).filter(v => v != null); micro[k] = vs.length ? Math.round(sum(vs)) : null; });
   const vit = meals.length ? {} : null; if (vit) { const vg = meals.map(vitGuess); VITS.forEach(([k]) => { vit[k] = sum(vg.map(o => o?.[k] || 0)); }); }
   return { cal, food: food ?? fromMacros, alcN, alcCal, after, p, c, f, micro, microN: withMicro, microEst: estN, mealN: meals.length, vit };
 }
@@ -2089,6 +2091,14 @@ document.addEventListener("click", ev => {
 // ----- food search, barcodes and nutrition labels -----
 let FOODDB = null;
 const MICROS = [["fib", "Fiber", "g"], ["sug", "Sugar", "g"], ["sat", "Sat fat", "g"], ["na", "Sodium", "mg"]];
+// USDA's branded list has a few hundred labels with impossible sodium (typos, mg entered per serving x1000, etc.),
+// e.g. a protein cookie at 168,750 mg per 100 g. Pure salt is about 38,800 mg per 100 g, so anything above that is
+// thrown out, and so is anything over 6,000 mg per 100 g that isn't a salty kind of food. A dropped value is estimated instead.
+const SALTY = /salt|season|rub\b|soy|bouillon|broth|stock|base\b|sauce|brine|miso|marinade|spice|blend|gravy|jus\b|demi|dashi|anchov|caper|olive|pickle|kimchi|jerky|tamari|teriyaki|mix\b|powder|bacon|seaweed|nori|kelp|dressing|soup|ramen|noodle|cure|electrolyte|msg|glutamate|paste|relish|herring|caviar|roe|salami|prosciutto|cube|concentrate|baking soda|leaven|adobo|sazon|masala|boil\b|grinder|sprinkle|cajun|creole|taco|fajita|chile|chili|pepper|garlic|onion|lemon|lime/i;
+const naPer100Ok = (na, name) => { na = num(na); return na == null || (na <= 39000 && (na <= 6000 || SALTY.test(String(name || "")))); };
+// One logged food with more than 15,000 mg (about 38 g of salt) is a data error, never a real meal.
+const NA_ITEM_MAX = 15000;
+const saneMicros = m => { if (!m || !(num(m.na) > NA_ITEM_MAX)) return m; const o = { ...m }; delete o.na; return o; };
 const microIn = x => { const o = {}; MICROS.forEach(([k]) => { const v = +x[k]; if (x[k] != null && isFinite(v) && v >= 0) o[k] = k === "na" ? Math.round(v) : Math.round(v * 10) / 10; }); return o; };
 const microObj = (fib, sug, sat, na) => { const o = {}; [["fib", fib], ["sug", sug], ["sat", sat], ["na", na]].forEach(([k, v]) => { if (v != null) o[k] = v; }); return o; };
 function foodDb() {
@@ -2155,6 +2165,9 @@ function portion(it, amt, unit) {
   if (unit === "serv") { base = it.serv; k = amt; }
   else { const g = unit === "oz" ? amt * 28.35 : amt; if (it.per100) { base = it.per100; k = g / 100; } else { base = it.serv; k = g / it.serv.g; } }
   if (!base) return null;
+  // Foods saved earlier (scans, shared list, meal snapshots) can still carry a bad per-100 g sodium from the USDA list.
+  if (base === it.per100 && !naPer100Ok(base.na, `${it.name} ${it.brand || ""}`)) { base = { ...base }; delete base.na; }
+  if (base === it.serv && it.serv.g > 0 && !naPer100Ok(base.na / it.serv.g * 100, `${it.name} ${it.brand || ""}`)) { base = { ...base }; delete base.na; }
   const out = { cal: Math.round((base.cal || 0) * k), p: Math.round((base.p || 0) * k), c: Math.round((base.c || 0) * k), f: Math.round((base.f || 0) * k) };
   MICROS.forEach(([mk]) => { if (base[mk] != null) out[mk] = mk === "na" ? Math.round(base[mk] * k) : Math.round(base[mk] * k * 10) / 10; });
   return out;
@@ -2601,7 +2614,7 @@ async function ubGet(path) {
 async function ubMeta() { if (!UB.meta) UB.meta = await ubGet("meta.json"); return UB.meta; }
 function ubItem(r) {
   const [code, name, brand, ss, hh, cal, p, c, f, fib, sug, sat, na] = r;
-  const per100 = { cal, p, c, f, ...microObj(fib, sug, sat, na) };
+  const per100 = { cal, p, c, f, ...microObj(fib, sug, sat, naPer100Ok(na, `${name} ${brand}`) ? na : null) };
   const it = { name: brand && !name.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${name}` : name, brand: brand || undefined, code, per100, src: "usda", from: "usda" };
   if (ss) { const k = ss / 100, sv = { g: ss, txt: hh && !/^amount per serving$/i.test(hh) ? `${hh.toLowerCase()} (${ss} g)` : `${ss} g` }; ["cal", "p", "c", "f", "fib", "sug", "sat", "na"].forEach(x => { if (per100[x] != null) sv[x] = x === "cal" || x === "na" ? Math.round(per100[x] * k) : Math.round(per100[x] * k * 10) / 10; }); it.serv = sv; }
   it.lc = it.name.toLowerCase();
