@@ -2119,10 +2119,11 @@ const foodId = it => it.code ? "upc" + it.code : "n-" + slug(it.name);
 function myFoods() {
   const out = {};
   Object.keys(S.entries).sort().forEach(d => (S.entries[d].meals || []).forEach(m => {
-    const n = (m.name || "").trim();
-    if (!n || m.fid || num(m.cal) == null || /^Earlier food/.test(n)) return;
+    // Portion, leftovers and "one part was off" changes belong to that day's entry only: remember the food as it was listed.
+    const o = m.orig || m, n = (o.name || m.name || "").trim();
+    if (!n || m.fid || num(o.cal) == null || /^Earlier food/.test(n)) return;
     const k = "h-" + slug(n), prev = out[k];
-    out[k] = { name: n, lc: n.toLowerCase(), serv: { cal: num(m.cal), p: num(m.p) || 0, c: num(m.c) || 0, f: num(m.f) || 0, txt: "as logged" }, src: "mine", hist: true, uses: (prev?.uses || 0) + 1, last: d };
+    out[k] = { name: n, lc: n.toLowerCase(), serv: { cal: num(o.cal), p: num(o.p) || 0, c: num(o.c) || 0, f: num(o.f) || 0, txt: "as logged" }, src: "mine", hist: true, uses: (prev?.uses || 0) + 1, last: d };
   }));
   Object.entries(S.foods || {}).forEach(([id, v]) => { if (!v || v.gone) return; out[id] = { ...v, lc: String(v.name || "").toLowerCase(), src: "mine", id }; });
   return Object.values(out);
@@ -3139,7 +3140,7 @@ function banner(t) { const b = document.getElementById("banner"); b.hidden = !t;
 let toastT; function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2400); }
 const errCopy = c => ({ not_granted: "Claude estimates are turned off for this page. You can allow them from the page's permissions.", rate_limited: "Too many estimates right now. Try again in a minute.",
   image_rejected: "That photo couldn't be read. Try a JPEG or PNG.", invalid_json: "The estimate came back garbled. Try again.", refused: "Claude couldn't estimate that one. Try a different photo or description.",
-  session_expired: "Sign in to claude.ai again, then retry." }[c] || `The estimate didn't come through. Try again. (${window.__aiErr || "no details"})`);
+  session_expired: "Sign in to claude.ai again, then retry." }[c] || (/credit balance is too low/i.test(window.__aiErr || "") ? "The AI is out of credit. Add credit to the Anthropic account behind the app's key, then try again." : `The estimate didn't come through. Try again. (${window.__aiErr || "no details"})`));
 
 // ---------- views ----------
 const main = document.getElementById("main");
