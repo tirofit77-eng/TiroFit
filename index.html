@@ -453,7 +453,14 @@ ol.picks .pn { display: grid; gap: 2px; min-width: 0 } ol.picks .pn b { font-siz
 .vrow { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; align-items: center; margin-top: 8px; font-size: 12px; min-width: 0 }
 .vrow i { grid-column: 1 / -1; grid-row: 2 } .vrow span { justify-self: start } .vrow em { justify-self: end; text-align: right }
 .vrow i { height: 6px; border-radius: 3px; background: var(--line, rgba(127,127,127,.2)); overflow: hidden } .vrow i b { display: block; height: 100%; background: var(--muted) }
-.vrow.ok i b { background: var(--p-green) } .vrow.lo i b { background: var(--p-red) } .vrow em { font: 500 11px var(--mono); font-style: normal; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums }
+.vrow.ok i b { background: var(--p-green) } .vrow.lo i b { background: var(--p-red) } .vrow.hi i b { background: var(--warn) } .vrow.hi em { color: var(--warn) } .vsup { color: var(--muted); font: 500 10.5px var(--mono) }
+.suplist { display: grid; gap: 6px; min-width: 0 }
+.suprow { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface-2) }
+.supchk { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); color: var(--on-a); font: 700 15px var(--body); cursor: pointer; padding: 0 }
+.suprow.on .supchk { background: var(--good); border-color: var(--good); color: #fff }
+.supname { display: grid; gap: 2px; text-align: left; background: none; border: 0; padding: 0; color: var(--fg); cursor: pointer; min-width: 0; font: inherit }
+.supname b { font-size: 15px } .supname b small { color: var(--muted); font-weight: 500 } .supname > small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.supday { font-style: normal; font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--good); margin-right: 6px } .supday.as { color: var(--muted) } .vrow em { font: 500 11px var(--mono); font-style: normal; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums }
 @media (max-width: 360px) { .micros { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 .dayhero { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end }
 .dayhero .jersey { font-size: 72px; margin-top: 4px }
@@ -2338,6 +2345,130 @@ async function deleteCustom(id) {
   try { if (S.store) await S.store.doc("foods/" + id).set(S.foods[id]); else { const o = local.read(); o.foods = S.foods; local.write(o); } } catch {}
   S.fs = { d: S.fs.d, q: "", slot: S.fs.slot }; toast(`Deleted "${v.name}".`); render();
 }
+// ----- supplements: each person's own list (private, in their settings), added by typing or by a photo of the Supplement Facts panel.
+// S.settings.supps = [{ id, name, brand?, txt, n (servings a day), daily, since?, end?, gone?, nut: {VITS keys}, other? }].
+// "Every day" ones count automatically on days from `since` until `end`; a day's entry can override with e.supp[id] = servings (0 = skipped).
+// Their vitamins and minerals are label numbers, so they're added on top of the food estimates in the vitamins panel.
+const SUP_UL = { vA: 3000, vC: 2000, vD: 100, vE: 1000, fol: 1000, ca: 2500, fe: 45, mag: 350, zn: 40 }; // adult upper limits (mag, folate, E: from supplements only)
+const SUP_ONLY_UL = { mag: 1, fol: 1, vE: 1 };
+const suppAll = () => Array.isArray(S.settings?.supps) ? S.settings.supps : [];
+const suppAuto = (s, d) => s.since && d >= s.since && (!s.end || d < s.end) ? (num(s.n) || 1) : 0;
+const suppCount = (s, d, e) => { const o = e?.supp?.[s.id]; return o != null ? (num(o) || 0) : suppAuto(s, d); };
+const suppTaken = (d, e) => suppAll().map(s => ({ s, n: suppCount(s, d, e) })).filter(x => x.n > 0);
+function suppVits(d, e) {
+  const o = {}; let any = false;
+  suppTaken(d, e).forEach(({ s, n }) => VITS.forEach(([k]) => { const v = num(s.nut?.[k]); if (v != null && v > 0) { o[k] = (o[k] || 0) + v * n; any = true; } }));
+  return any ? o : null;
+}
+const vShow = v => v >= 100 ? f0(v) : v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+function suppTop(s) {
+  const fem = S.settings?.calc?.sex === "f";
+  const L = VITS.filter(([k]) => num(s.nut?.[k]) > 0).map(([k, lab, unit, dm, df]) => ({ lab, unit, v: num(s.nut[k]), pc: num(s.nut[k]) / (fem ? df : dm) })).sort((a, b) => b.pc - a.pc);
+  const t = L.slice(0, 3).map(x => `${x.lab.replace("Vitamin ", "Vit ")} ${vShow(x.v)} ${x.unit}`).join(", ");
+  return L.length > 3 ? `${t} +${L.length - 3} more` : t || (s.other ? s.other.slice(0, 60) : "No vitamins or minerals entered");
+}
+function suppHtml(D) {
+  const d = D.d, e = D.e, list = suppAll().filter(s => !s.gone), ed = S.sup?.edit, scanOK = S.sample && S.imgOK;
+  const taken = suppTaken(d, e).length;
+  const rows = list.map(s => { const n = suppCount(s, d, e), on = n > 0;
+    return `<div class="suprow ${on ? "on" : ""}"><button type="button" class="supchk" data-suptake="${esc(s.id)}" aria-pressed="${on}" aria-label="${on ? "Taken" : "Not taken"}: ${esc(s.name)}">${on ? "✓" : ""}</button>
+      <button type="button" class="supname" data-supedit="${esc(s.id)}"><b>${esc(s.name)}${(num(s.n) || 1) > 1 ? ` <small>×${num(s.n)}</small>` : ""}</b><small>${s.daily ? `<em class="supday">Every day</em>` : `<em class="supday as">When I take it</em>`}${esc(suppTop(s))}</small></button></div>`; }).join("");
+  return `<section class="card view" style="gap:12px" id="suppcard">${zh(4, "Supplements", list.length ? `${taken} of ${list.length} today` : "vitamins, minerals, more")}
+    ${ed ? suppFormHtml(ed) : `${list.length ? `<div class="suplist">${rows}</div><p class="muted" style="margin:0;font-size:12.5px">"Every day" ones count on their own. Tap the check to skip one today or add one you only take sometimes. Their vitamins and minerals go into your totals above.</p>`
+      : `<p class="muted" style="margin:0;font-size:14px">Add what you take, like a multivitamin, vitamin D or fish oil. Set it to every day and its vitamins and minerals count toward your daily goals without logging it.</p>`}
+    <div class="chips">${scanOK ? `<label class="btn primary" for="sup-photo">${S.sup?.busy ? "Reading the label…" : "Scan the label"}</label>` : ""}<button type="button" class="btn ${scanOK ? "" : "primary"}" data-supnew>Add supplement</button></div>
+    ${S.sup?.err ? `<div style="color:var(--bad);font-size:14px">${esc(S.sup.err)}</div>` : ""}`}
+    <input id="sup-photo" type="file" accept="image/*" capture="environment" hidden ${S.sup?.busy ? "disabled" : ""}></section>`;
+}
+function suppFormHtml(ed) {
+  const v = ed.v, pct = ed.pct;
+  const inp = k => { const [, lab, unit] = VITS.find(x => x[0] === k), dv = pct && CF_DV[k]; return `<div class="field"><label for="sp-${k}">${lab}${dv ? " (% DV)" : ` (${unit})`}</label><input id="sp-${k}" data-sp="${k}" type="number" inputmode="decimal" step="any" min="0" value="${esc(dv && num(v[k]) != null ? Math.round(num(v[k]) / CF_DV[k] * 1000) / 10 : v[k] ?? "")}" placeholder="–"></div>`; };
+  return `<div class="fshead"><div><b>${ed.id ? "Edit supplement" : ed.scanned ? "Check what I read" : "New supplement"}</b><div class="muted" style="font-size:12px">${ed.scanned ? "Copied from the label. Fix anything that looks off, then save." : "Numbers are per serving, as printed on the Supplement Facts panel."}</div></div><button type="button" class="btn ghost" data-supcancel>Back</button></div>
+    <div class="field"><label for="sp-name">Name</label><input id="sp-name" data-sp="name" type="text" maxlength="80" value="${esc(v.name || "")}" placeholder="e.g. Multivitamin, Vitamin D3, Fish oil"></div>
+    <div class="grid2"><div class="field"><label for="sp-brand">Brand (optional)</label><input id="sp-brand" data-sp="brand" type="text" maxlength="60" value="${esc(v.brand || "")}"></div>
+      <div class="field"><label for="sp-txt">Serving size</label><input id="sp-txt" data-sp="txt" type="text" maxlength="40" value="${esc(v.txt || "")}" placeholder="1 tablet, 2 gummies"></div></div>
+    <div class="label">How often</div>
+    <div class="chips"><button type="button" class="chip" data-spdaily="1" aria-pressed="${!!v.daily}">Every day</button><button type="button" class="chip" data-spdaily="0" aria-pressed="${!v.daily}">Only when I take it</button></div>
+    <div class="field"><label for="sp-n">Servings a day</label><input id="sp-n" data-sp="n" type="number" inputmode="decimal" step="any" min="0.25" value="${esc(v.n ?? 1)}"></div>
+    <div class="label" style="margin-top:4px">Vitamins &amp; minerals per serving</div>
+    <div class="chips"><button type="button" class="chip" data-sppct="0" aria-pressed="${!pct}">Amounts</button><button type="button" class="chip" data-sppct="1" aria-pressed="${pct}">% Daily Value</button></div>
+    <div class="grid2">${VITS.map(([k]) => inp(k)).join("")}</div>
+    <p class="muted" style="margin:0;font-size:12px">${pct ? "Type the % DV printed on the label; it's turned into amounts." : "Labels list some as % DV only; switch above to type those."} Leave blank anything it doesn't have.</p>
+    <div class="field"><label for="sp-other">Anything else in it (optional)</label><input id="sp-other" data-sp="other" type="text" maxlength="200" value="${esc(v.other || "")}" placeholder="e.g. Omega-3 1,000 mg, B6 2 mg, creatine 5 g"></div>
+    <div class="chips"><button type="button" class="btn primary" data-supsave>${ed.id ? "Save changes" : "Save supplement"}</button>${ed.id ? `<button type="button" class="linkbtn danger" data-supdel>Delete</button>` : ""}</div>`;
+}
+function suppEdit(id, pre) {
+  const s = id && suppAll().find(x => x.id === id), v = { name: s?.name || "", brand: s?.brand || "", txt: s?.txt || "", n: s?.n ?? 1, daily: s ? !!s.daily : true, other: s?.other || "" };
+  VITS.forEach(([k]) => { v[k] = s?.nut?.[k] ?? ""; });
+  if (pre) Object.assign(v, pre);
+  S.sup = { edit: { id: s ? id : null, v, pct: false, scanned: !!pre } };
+  render(); document.getElementById("suppcard")?.scrollIntoView({ block: "start", behavior: "smooth" });
+  if (!pre && !s) document.getElementById("sp-name")?.focus();
+}
+function suppSave() {
+  const ed = S.sup?.edit; if (!ed) return; const v = ed.v, name = String(v.name || "").trim().slice(0, 80);
+  if (!name) { toast("Give it a name."); document.getElementById("sp-name")?.focus(); return; }
+  const T = today(), all = suppAll().slice(), prev = ed.id ? all.find(x => x.id === ed.id) : null;
+  const s = { ...(prev || {}), id: prev?.id || "s" + Date.now().toString(36), name, txt: String(v.txt || "").trim().slice(0, 40) || "1 serving", n: clamp(num(v.n) || 1, 0.25, 20), daily: !!v.daily, nut: {} };
+  const br = String(v.brand || "").trim().slice(0, 60); if (br) s.brand = br; else delete s.brand;
+  const ot = String(v.other || "").trim().slice(0, 200); if (ot) s.other = ot; else delete s.other;
+  VITS.forEach(([k]) => { const x = num(v[k]); if (x != null && x > 0) s.nut[k] = Math.round(x * 100) / 100; });
+  // turning "every day" on starts counting today; turning it off stops from today (earlier days keep it)
+  if (s.daily && (!prev?.daily || !s.since)) { s.since = T; delete s.end; }
+  if (!s.daily && prev?.daily) { if (prev.since && prev.since < T) s.end = T; else { delete s.since; delete s.end; } }
+  if (prev) all[all.indexOf(prev)] = s; else all.push(s);
+  S.settings.supps = all; saveSettings();
+  S.sup = null; toast(prev ? `Saved "${name}".` : s.daily ? `Added "${name}". It counts every day from today.` : `Added "${name}". Tap its check on days you take it.`); render();
+}
+function suppDelete(id) {
+  const all = suppAll().slice(), i = all.findIndex(x => x.id === id); if (i < 0) return; const s = all[i], T = today();
+  // kept as a marker so days it was taken still count it
+  all[i] = { ...s, gone: 1, daily: false }; if (s.since && s.since < T) all[i].end = s.end && s.end < T ? s.end : T; else { delete all[i].since; delete all[i].end; }
+  S.settings.supps = all; saveSettings(); S.sup = null; toast(`Deleted "${s.name}".`); render();
+}
+function suppToggle(id) {
+  const s = suppAll().find(x => x.id === id); if (!s) return;
+  const D = draft(), on = suppCount(s, D.d, D.e) > 0, auto = suppAuto(s, D.d), want = on ? 0 : (num(s.n) || 1);
+  const o = { ...(D.e.supp || {}) }; if (want === auto) delete o[id]; else o[id] = want;
+  if (Object.keys(o).length) D.e.supp = o; else delete D.e.supp;
+  autosave(); render();
+}
+async function readSuppLabel(file) {
+  if (!file || !S.sample) return;
+  S.sup = { busy: true }; render();
+  const prompt = `Read this Supplement Facts panel (or Nutrition Facts on a supplement) for a vitamin tracker. Copy the numbers printed for ONE serving. Don't estimate.
+Give each of these in the unit shown, converting if the label uses another unit: vA mcg RAE (IU of retinol x0.3, IU of beta-carotene x0.05), vC mg, vD mcg (IU / 40), vE mg (IU x0.67 natural d-alpha, x0.45 synthetic dl-alpha), vK mcg, b12 mcg, fol mcg DFE (if only mcg folic acid is printed, x1.7), ca mg (calcium), fe mg (iron), mag mg (magnesium), pot mg (potassium), zn mg (zinc).
+If only a % Daily Value is printed for one of them, convert with these Daily Values: A 900 mcg, C 90 mg, D 20 mcg, E 15 mg, K 120 mcg, B12 2.4 mcg, folate 400 mcg, calcium 1300 mg, iron 18 mg, magnesium 420 mg, potassium 4700 mg, zinc 11 mg. Use null for anything not on the label.
+Reply with only JSON: {"readable":boolean,"name":string (product name if it shows, else a short generic name like "Multivitamin"),"brand":string or "","serving":string (serving size as printed, e.g. "2 gummies"),"vA":number|null,"vC":number|null,"vD":number|null,"vE":number|null,"vK":number|null,"b12":number|null,"fol":number|null,"ca":number|null,"fe":number|null,"mag":number|null,"pot":number|null,"zn":number|null,"other":string (other ingredients with amounts, short, comma separated, e.g. "B6 2 mg, Omega-3 1000 mg", or "")}`;
+  try {
+    const r = await S.sample.json(prompt, { images: [file] });
+    if (!r || r.readable === false) throw { code: "unreadable" };
+    const pre = { name: String(r.name || "Supplement").slice(0, 80), brand: String(r.brand || "").slice(0, 60), txt: String(r.serving || "").slice(0, 40), other: String(r.other || "").slice(0, 200) };
+    VITS.forEach(([k]) => { const x = num(r[k]); pre[k] = x != null && x > 0 ? Math.round(x * 100) / 100 : ""; });
+    if (!VITS.some(([k]) => pre[k] !== "") && !pre.other) throw { code: "unreadable" };
+    suppEdit(null, pre);
+  } catch (err) {
+    S.sup = { err: err?.code === "unreadable" ? "Couldn't read that label. Try a sharp, straight-on photo of just the Supplement Facts panel, or add it by hand." : errCopy(err?.code) }; render();
+  }
+}
+document.addEventListener("click", ev => {
+  const t = ev.target.closest("[data-suptake],[data-supedit],[data-supnew],[data-supcancel],[data-supsave],[data-supdel],[data-spdaily],[data-sppct]"); if (!t) return;
+  const ds = t.dataset, ed = S.sup?.edit;
+  if (ds.suptake) return suppToggle(ds.suptake);
+  if (ds.supedit) return suppEdit(ds.supedit);
+  if ("supnew" in ds) return suppEdit(null);
+  if ("supcancel" in ds) { S.sup = null; render(); return; }
+  if ("supsave" in ds) return suppSave();
+  if ("supdel" in ds) { if (t.dataset.sure) suppDelete(ed?.id); else { t.dataset.sure = 1; t.textContent = "Tap again to delete"; } return; }
+  if (ds.spdaily && ed) { ed.v.daily = ds.spdaily === "1"; render(); return; }
+  if (ds.sppct && ed) { ed.pct = ds.sppct === "1"; render(); return; }
+});
+document.addEventListener("input", ev => {
+  const k = ev.target.dataset?.sp, ed = S.sup?.edit; if (!k || !ed) return;
+  let val = ev.target.value; if (ed.pct && CF_DV[k] && num(val) != null) val = String(Math.round(num(val) / 100 * CF_DV[k] * 100) / 100);
+  ed.v[k] = val;
+});
+document.addEventListener("change", ev => { if (ev.target.id === "sup-photo") { const f = ev.target.files?.[0]; ev.target.value = ""; readSuppLabel(f); } });
 function addFood(D) {
   const fs = S.fs, it = fs?.pick, pr = portion(it, fs?.amt, fs?.unit);
   if (!pr) { toast("Enter an amount first."); return; }
@@ -4157,25 +4288,27 @@ function vitGuess(m) {
   VITS.forEach(([k], i) => { const v = num(m[k]); o[k] = v != null ? v : d[i] * cal / 1000; });
   return o;
 }
-function vitBox(dv) {
-  const vi = dv.vit; if (!vi || !dv.mealN) return "";
+function vitBox(dv, sv, supN) {
+  const fv = dv.mealN ? dv.vit : null; if (!fv && !sv) return "";
+  const vi = {}; VITS.forEach(([k]) => { vi[k] = (fv?.[k] || 0) + (sv?.[k] || 0); });
   const fem = S.settings?.calc?.sex === "f";
-  const rows = VITS.map(([k, lab, unit, dm, df]) => { const goal = fem ? df : dm, v = vi[k] || 0, pc = Math.round(v / goal * 100);
-    const show = v >= 100 ? f0(v) : v >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
-    return `<div class="vrow ${pc < 50 ? "lo" : pc >= 100 ? "ok" : ""}"><span>${lab}</span><i><b style="width:${Math.min(100, pc)}%"></b></i><em>≈${show} ${unit} · ${pc}%</em></div>`; }).join("");
+  const rows = VITS.map(([k, lab, unit, dm, df]) => { const goal = fem ? df : dm, v = vi[k] || 0, pc = Math.round(v / goal * 100), su = sv?.[k] || 0;
+    const ul = SUP_UL[k], over = ul && (SUP_ONLY_UL[k] ? su : v) > ul;
+    return `<div class="vrow ${over ? "hi" : pc < 50 ? "lo" : pc >= 100 ? "ok" : ""}"><span>${lab}${su ? ` <small class="vsup">+${vShow(su)} supp</small>` : ""}</span><i><b style="width:${Math.min(100, pc)}%"></b></i><em>${fv ? "≈" : ""}${vShow(v)} ${unit} · ${pc}%${over ? " · over upper limit" : ""}</em></div>`; }).join("");
   const low = VITS.filter(([k, , , dm, df]) => (vi[k] || 0) / (fem ? df : dm) < 0.5).map(x => x[1]);
-  return `<details class="vitbox" ${S.vitOpen ? "open" : ""}><summary>Vitamins &amp; minerals <small>estimated</small>${low.length ? `<span class="vlow">${low.length} low</span>` : ""}</summary>${rows}
-    <div class="scorecap"><b>Rough estimates.</b> Most foods, scanned ones included, don't list vitamins, so these are guessed from what each food is (chicken, salad, burger and so on) and how many calories it has. They can be off by a lot for any one food. Use them to see where you're generally at, not as exact or medical numbers. Percent is of the daily amount for ${fem ? "women" : "men"}.</div></details>`;
+  const high = VITS.filter(([k]) => SUP_UL[k] && (SUP_ONLY_UL[k] ? sv?.[k] || 0 : vi[k] || 0) > SUP_UL[k]).map(x => x[1]);
+  return `<details class="vitbox" ${S.vitOpen ? "open" : ""}><summary>Vitamins &amp; minerals <small>${fv ? "estimated" : "supplements"}${fv && supN ? ` + ${supN} supplement${supN === 1 ? "" : "s"}` : ""}</small>${high.length ? `<span class="vlow">${high.length} high</span>` : low.length ? `<span class="vlow">${low.length} low</span>` : ""}</summary>${rows}
+    <div class="scorecap">${fv ? `<b>Rough estimates.</b> Most foods, scanned ones included, don't list vitamins, so these are guessed from what each food is (chicken, salad, burger and so on) and how many calories it has. They can be off by a lot for any one food. Use them to see where you're generally at, not as exact or medical numbers. ` : ""}${supN ? `Supplements use the numbers from their labels${fv ? " and are added on top" : ". Log food to see the rest of your day"}. ` : ""}${high.length ? `${high.join(", ")} ${high.length === 1 ? "is" : "are"} over the daily upper limit; worth a look if that's every day. ` : ""}Percent is of the daily amount for ${fem ? "women" : "men"}.</div></details>`;
 }
 document.addEventListener("toggle", ev => { if (ev.target.classList?.contains("vitbox")) S.vitOpen = ev.target.open; }, true);
-function microLine(dv, tgt) {
-  if (!dv.mealN) return "";
+function microLine(dv, tgt, sv, supN) {
+  if (!dv.mealN) return vitBox(dv, sv, supN);
   const mi = dv.micro || {}, fibGoal = Math.round(tgt / 1000 * 14), satCap = Math.round(tgt * 0.1 / 9);
   const cell = (k, lab, unit, goal, kind) => { const v = mi[k]; if (v == null) return `<div class="mic"><span>${lab}</span><b>–</b></div>`;
     const bad = kind === "cap" && v > goal, good = kind === "goal" && v >= goal;
     return `<div class="mic ${bad ? "over" : good ? "hit" : ""}"><span>${lab}</span><b>${dv.microEst ? "≈" : ""}${f0(v)}${unit}${goal ? `<small> / ${f0(goal)}${unit}</small>` : ""}</b></div>`; };
   return `<div class="micros">${cell("fib", "Fiber", "g", fibGoal, "goal")}${cell("na", "Sodium", "mg", 2300, "cap")}${cell("sug", "Sugar", "g", 0, "")}${cell("sat", "Sat fat", "g", satCap, "cap")}</div>
-    ${dv.microEst ? `<div class="scorecap">≈ ${dv.microEst} of ${dv.mealN} food${dv.mealN === 1 ? "" : "s"} didn't list every micro, so those are estimated from their macros (typical restaurant ratios). Close enough to spot a salty or low-fiber day.</div>` : ""}${vitBox(dv)}`;
+    ${dv.microEst ? `<div class="scorecap">≈ ${dv.microEst} of ${dv.mealN} food${dv.mealN === 1 ? "" : "s"} didn't list every micro, so those are estimated from their macros (typical restaurant ratios). Close enough to spot a salty or low-fiber day.</div>` : ""}${vitBox(dv, sv, supN)}`;
 }
 // "Food after drinking" is a separate number from the food list. Show it whenever it counts, and let it be removed in one tap.
 function afterChip(dv, e) {
@@ -5303,7 +5436,7 @@ function foodBox() {
   const D = draft(), dv = derive(D.e);
   let tgt = S.settings.target; try { if (D.d === today()) tgt = weekPlan(compute()).todayTarget; } catch {}
   const left = tgt - (dv.cal ?? 0);
-  return `<div class="foodhero"><div><div class="label">${left >= 0 ? "Left" : "Over"}</div><div class="jersey">${f0(Math.abs(left))}</div></div><div class="daysub" style="margin:0 0 6px"><span>Food <b>${f0(dv.food ?? 0)}</b></span>${dv.alcCal ? `<span>Alcohol <b>${f0(dv.alcCal)}</b></span>` : ""}</div></div>${macroLeft(dv, tgt)}${microLine(dv, tgt)}`;
+  return `<div class="foodhero"><div><div class="label">${left >= 0 ? "Left" : "Over"}</div><div class="jersey">${f0(Math.abs(left))}</div></div><div class="daysub" style="margin:0 0 6px"><span>Food <b>${f0(dv.food ?? 0)}</b></span>${dv.alcCal ? `<span>Alcohol <b>${f0(dv.alcCal)}</b></span>` : ""}</div></div>${macroLeft(dv, tgt)}${microLine(dv, tgt, suppVits(D.d, D.e), suppTaken(D.d, D.e).length)}`;
 }
 let timing = {};
 const SLOTS = [["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snacks", "Snacks"], ["none", "Uncategorized"]];
@@ -5370,6 +5503,7 @@ function vFood() {
       <div class="field"><label for="f-food">Or just type the day's food total (cal)</label><input id="f-food" data-k="food" type="number" inputmode="numeric" step="any" value="${esc(v("food"))}" placeholder="${S.settings.target}"></div>
       ${F.macros ? `<div class="grid3">${nf("f-p", "p", "Protein (g)", 1, "140")}${nf("f-c", "c", "Carbs (g)", 1, "")}${nf("f-f", "f", "Fat (g)", 1, "")}</div>` : ""}`}
   </section>
+  ${suppHtml(D)}
   <div class="savebar"><span class="msg" id="savemsg">${S.entries[d] ? "Saved. Changes save as you go." : "Changes save as you go."}</span></div>
   </form>`;
 }
