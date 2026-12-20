@@ -2170,6 +2170,7 @@ function portion(it, amt, unit) {
   if (base === it.serv && it.serv.g > 0 && !naPer100Ok(base.na / it.serv.g * 100, `${it.name} ${it.brand || ""}`)) { base = { ...base }; delete base.na; }
   const out = { cal: Math.round((base.cal || 0) * k), p: Math.round((base.p || 0) * k), c: Math.round((base.c || 0) * k), f: Math.round((base.f || 0) * k) };
   MICROS.forEach(([mk]) => { if (base[mk] != null) out[mk] = mk === "na" ? Math.round(base[mk] * k) : Math.round(base[mk] * k * 10) / 10; });
+  VITS.forEach(([vk]) => { if (base[vk] != null) out[vk] = Math.round(base[vk] * k * 100) / 100; });
   return out;
 }
 const amtLabel = (amt, unit) => unit === "serv" ? `${+amt} serving${+amt === 1 ? "" : "s"}` : `${+amt} ${unit}`;
@@ -2197,13 +2198,14 @@ function fsBranded(q) {
 function fsResults(q) {
   fsBranded(q);
   const list = S.fsList = searchFoods(q);
-  if (!list.length) return `<p class="muted" style="margin:0;font-size:14px">${q.trim() ? "No matches. Try fewer words, or scan the barcode." : "Foods you log show up here for one-tap adding."}</p>`;
-  return (q.trim() ? "" : `<div class="label">Recent</div>`) + list.map((it, i) => `<button type="button" class="fsitem" data-fsi="${i}"><span>${esc(it.name)}${it.from === "meal" ? ` <span class="pill">Meal</span>` : it.src === "mine" ? ` <span class="pill">Yours</span>` : it.src === "community" ? ` <span class="pill">Shared</span>` : it.preset ? ` <span class="pill">Build</span>` : ""}</span><span class="mono">${esc(shortInfo(it))}</span></button>`).join("");
+  if (!list.length) return `<p class="muted" style="margin:0;font-size:14px">${q.trim() ? `No matches. Try fewer words, scan the barcode, or <button type="button" class="linkbtn" data-cfnew>make it a custom food</button>.` : "Foods you log show up here for one-tap adding."}</p>`;
+  return (q.trim() ? "" : `<div class="label">Recent</div>`) + list.map((it, i) => `<button type="button" class="fsitem" data-fsi="${i}"><span>${esc(it.name)}${it.from === "meal" ? ` <span class="pill">Meal</span>` : it.from === "custom" ? ` <span class="pill">Custom</span>` : it.src === "mine" ? ` <span class="pill">Yours</span>` : it.src === "community" ? ` <span class="pill">Shared</span>` : it.preset ? ` <span class="pill">Build</span>` : ""}</span><span class="mono">${esc(shortInfo(it))}</span></button>`).join("");
 }
 function fsHtml() {
   const fs = S.fs; if (!fs) return "";
   if (fs.build) return fs.build.kind === "meal" ? mealBuildHtml() : buildHtml();
   if (fs.mymeals) return myMealsHtml();
+  if (fs.custom) return customFoodHtml();
   if (fs.pick) {
     const it = fs.pick, pr = portion(it, fs.amt, fs.unit);
     const quick = fs.unit === "serv" ? [0.5, 1, 1.5, 2] : fs.unit === "oz" ? [2, 4, 6, 8] : [50, 100, 150, 200, 250];
@@ -2212,11 +2214,11 @@ function fsHtml() {
       <div class="chips">${quick.map(v => `<button type="button" class="chip" data-fsq="${v}" aria-pressed="${+fs.amt === v}">${v}${fs.unit === "serv" ? "×" : " " + fs.unit}</button>`).join("")}</div>
       <div class="sum" id="fs-prev">${prevHtml(pr)}</div>
       <div class="field"><span class="label">Add to</span><div class="chips slotpick">${SLOTS.map(([k, l]) => `<button type="button" class="chip" data-fsslot="${k}" aria-pressed="${(fs.slot || defSlot(fs.d)) === k}">${l === "Uncategorized" ? "Uncat." : l}</button>`).join("")}</div></div>
-      <div class="chips" style="align-items:center"><button type="button" class="btn primary" id="fsadd">Add</button><button type="button" class="btn" id="fscust">${it.from === "meal" ? "Edit meal" : it.parts ? "Edit build" : "Customize"}</button>${it.code ? `<span class="muted mono" style="font-size:12px">Barcode ${esc(it.code)}</span>` : ""}</div>`;
+      <div class="chips" style="align-items:center"><button type="button" class="btn primary" id="fsadd">Add</button><button type="button" class="btn" id="fscust">${it.from === "meal" ? "Edit meal" : it.from === "custom" && it.id ? "Edit food" : it.parts ? "Edit build" : "Customize"}</button>${it.code ? `<span class="muted mono" style="font-size:12px">Barcode ${esc(it.code)}</span>` : ""}</div>`;
   }
   return `${S.addSlot && S.addSlot.d === fs.d ? `<div class="label" style="margin-bottom:6px">Adding to ${esc((SLOTS.find(([k]) => k === S.addSlot.k) || [, ""])[1])}</div>` : ""}<div class="fshead"><input id="fs-q" type="search" value="${esc(fs.q || "")}" placeholder="Greek yogurt, oats, ribeye…" aria-label="Search foods" autocomplete="off"><button type="button" class="btn ghost" id="fsclose">Close</button></div>
-    ${fs.q ? "" : fsMealsStrip()}<div class="fsres" id="fsres">${fsResults(fs.q || "")}</div><div class="fsres" id="fsb"></div>
-    <div class="muted" style="font-size:12px">Your foods first, then 9 restaurant chains, 6,400 basic foods and 433,000 brands. <button type="button" class="linkbtn" id="fsbuild">Build an order</button>${S.sample && S.imgOK ? ` Not finding it? <button type="button" class="linkbtn" id="fslabel">Read a nutrition label</button>` : ""}</div>`;
+    ${fs.q ? "" : fsMealsStrip() + fsCustomStrip()}<div class="fsres" id="fsres">${fsResults(fs.q || "")}</div><div class="fsres" id="fsb"></div>
+    <div class="muted" style="font-size:12px">Your foods first, then 9 restaurant chains, 6,400 basic foods and 433,000 brands. <button type="button" class="linkbtn" id="fsbuild">Build an order</button> or <button type="button" class="linkbtn" data-cfnew>make a custom food</button>.${S.sample && S.imgOK ? ` Not finding it? <button type="button" class="linkbtn" id="fslabel">Read a nutrition label</button>` : ""}</div>`;
 }
 function fsMealsStrip() {
   const L = S.fsMeals = myMeals().slice(0, 4);
@@ -2225,6 +2227,8 @@ function fsMealsStrip() {
 function bindFsItems() {
   main.querySelectorAll("[data-fsmeal]").forEach(b => b.onclick = () => { const it = S.fsMeals[+b.dataset.fsmeal]; if (!it) return; S.fs = { ...S.fs, pick: it, unit: "serv", amt: 1 }; render(); document.getElementById("fs-amt")?.select(); });
   const mm = document.getElementById("fsmymeals"); if (mm) mm.onclick = () => { S.fs = { d: S.fs.d, q: "", mymeals: true }; render(); };
+  main.querySelectorAll("[data-fscf]").forEach(b => b.onclick = () => { const it = S.fsCust[+b.dataset.fscf]; if (!it) return; S.fs = { ...S.fs, pick: it, unit: "serv", amt: 1 }; render(); document.getElementById("fs-amt")?.select(); });
+  main.querySelectorAll("[data-cfnew]").forEach(b => b.onclick = () => startCustom(null, S.fs?.q || ""));
   main.querySelectorAll("[data-fsi]").forEach(b => b.onclick = () => { const it = S.fsList[+b.dataset.fsi]; if (!it) return; if (it.preset) return customize(it); S.fs = { ...S.fs, pick: it, ...defAmt(it) }; render(); document.getElementById("fs-amt")?.select(); });
 }
 function bindFoodSearch(D) {
@@ -2246,7 +2250,93 @@ function bindFoodSearch(D) {
   document.querySelectorAll("[data-fsslot]").forEach(b => b.onclick = () => { if (S.fs) S.fs.slot = b.dataset.fsslot; document.querySelectorAll("[data-fsslot]").forEach(x => x.setAttribute("aria-pressed", x === b)); });
   const cu = document.getElementById("fscust"); if (cu) cu.onclick = () => customize(S.fs.pick);
   const bb = document.getElementById("fsbuild"); if (bb) bb.onclick = () => startBuild("", []);
+  const co = document.getElementById("cfopen"); if (co) co.onclick = () => { S.addSlot = null; S.est = null; S.fs = { d: D.d, q: "" }; startCustom(null, ""); document.getElementById("fsbox")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+  if (S.fs?.custom) return bindCustom(D);
   bindBuild(D);
+}
+// ----- custom foods: type in a food's own numbers (like a nutrition label) and log it like any other food -----
+// Stored in S.foods as c-<slug>, from:"custom", serv = one serving with every number typed (macros, fiber/sugar/sat fat/sodium,
+// vitamins and minerals). Private: never added to the shared list. Anything left blank is estimated like any other food.
+const CF_MAIN = [["cal", "Calories", ""], ["p", "Protein", "g"], ["c", "Carbs", "g"], ["f", "Fat", "g"]];
+// FDA label Daily Values, so "% DV" numbers from a US label can be typed as printed
+const CF_DV = { fib: 28, sug: 50, sat: 20, na: 2300, vA: 900, vC: 90, vD: 20, vE: 15, vK: 120, b12: 2.4, fol: 400, ca: 1300, fe: 18, mag: 420, pot: 4700, zn: 11 };
+const myCustomFoods = () => Object.entries(S.foods || {}).filter(([, v]) => v && !v.gone && v.from === "custom" && v.serv).map(([id, v]) => ({ ...v, id, lc: String(v.name).toLowerCase(), src: "mine" })).sort((a, b) => (b.last || "").localeCompare(a.last || "") || a.name.localeCompare(b.name));
+function fsCustomStrip() {
+  const L = S.fsCust = myCustomFoods();
+  if (!L.length) return "";
+  return `<div class="fsres"><div class="label">My custom foods</div>${L.slice(0, 6).map((it, i) => `<button type="button" class="fsitem" data-fscf="${i}"><span>${esc(it.name)} <span class="pill">Custom</span></span><span class="mono">${esc(shortInfo(it))}</span></button>`).join("")}${L.length > 6 ? `<p class="muted" style="margin:0;font-size:12px">Search to find the other ${L.length - 6}.</p>` : ""}<button type="button" class="linkbtn" data-cfnew style="justify-self:start">+ Make a custom food</button></div>`;
+}
+function startCustom(id, name) {
+  const v = id && S.foods[id], sv = v?.serv || {}, o = { name: v?.name || String(name || "").trim(), brand: v?.brand || "", txt: sv.txt && sv.txt !== "as logged" ? sv.txt : "", g: sv.g ?? "" };
+  [...CF_MAIN, ...MICROS, ...VITS].forEach(([k]) => { o[k] = sv[k] ?? ""; });
+  S.fs = { d: S.fs?.d || draft().d, q: S.fs?.q || "", slot: S.fs?.slot, custom: { id: id || null, v: o, pct: false, open: !!(id && VITS.some(([k]) => sv[k] != null)) } };
+  render(); document.getElementById(id ? "cf-cal" : "cf-name")?.focus();
+}
+const cfMacroCal = v => { const p = num(v.p), c = num(v.c), f = num(v.f); return p == null && c == null && f == null ? null : Math.round((p || 0) * 4 + (c || 0) * 4 + (f || 0) * 9); };
+function cfHint(v) {
+  const m = cfMacroCal(v), cal = num(v.cal);
+  if (m == null) return "Protein, carbs and fat in grams, per serving.";
+  if (cal == null) return `Calories left blank, so it uses ${f0(m)} from the macros.`;
+  return Math.abs(m - cal) > Math.max(25, cal * 0.2) ? `Heads up: the macros add up to about ${f0(m)} cal. Labels round, but check for a typo.` : `Macros add up to about ${f0(m)} cal. Looks right.`;
+}
+function customFoodHtml() {
+  const C = S.fs.custom, v = C.v, pct = C.pct;
+  const inp = (k, lab, unit, ph) => { const dv = pct && CF_DV[k] && k !== "sug"; return `<div class="field"><label for="cf-${k}">${lab}${dv ? " (% DV)" : unit ? ` (${unit})` : ""}</label><input id="cf-${k}" data-cf="${k}" type="number" inputmode="decimal" step="any" min="0" value="${esc(dv && num(v[k]) != null ? Math.round(num(v[k]) / CF_DV[k] * 1000) / 10 : v[k])}" placeholder="${ph ?? ""}"></div>`; };
+  const vitN = VITS.filter(([k]) => num(v[k]) != null).length;
+  return `<div class="fshead"><div><b>${C.id ? "Edit custom food" : "New custom food"}</b><div class="muted" style="font-size:12px">Type the numbers from a label or recipe. Saved to your foods, so you can search and log it any time.</div></div><button type="button" class="btn ghost" id="cfback">Back</button></div>
+    <div class="field"><label for="cf-name">Name</label><input id="cf-name" data-cf="name" type="text" maxlength="80" value="${esc(v.name)}" placeholder="e.g. Mom's chili, Kirkland protein bar"></div>
+    <div class="grid2"><div class="field"><label for="cf-brand">Brand (optional)</label><input id="cf-brand" data-cf="brand" type="text" maxlength="60" value="${esc(v.brand)}"></div>
+      <div class="field"><label for="cf-txt">Serving size</label><input id="cf-txt" data-cf="txt" type="text" maxlength="40" value="${esc(v.txt)}" placeholder="1 bar, 1 cup"></div></div>
+    <div class="field"><label for="cf-g">Grams in one serving (optional)</label><input id="cf-g" data-cf="g" type="number" inputmode="decimal" step="any" min="0" value="${esc(v.g)}" placeholder="Lets you log it by grams or ounces too"></div>
+    <div class="label" style="margin-top:4px">Per serving</div>
+    <div class="grid2">${CF_MAIN.map(([k, l, u]) => inp(k, l, u, k === "cal" ? "from macros" : "0")).join("")}</div>
+    <p class="muted" style="margin:0;font-size:12px" id="cf-hint">${esc(cfHint(v))}</p>
+    <div class="grid2">${MICROS.map(([k, l, u]) => inp(k, l, u, "optional")).join("")}</div>
+    <details class="vitbox" id="cf-vits" ${C.open ? "open" : ""}><summary>Vitamins &amp; minerals <small>${vitN ? `${vitN} entered` : "optional"}</small></summary>
+      <div class="chips" style="margin:8px 0"><button type="button" class="chip" data-cfpct="0" aria-pressed="${!pct}">Amounts</button><button type="button" class="chip" data-cfpct="1" aria-pressed="${pct}">% Daily Value</button></div>
+      <div class="grid2">${VITS.map(([k, l, u]) => inp(k, l, u, "optional")).join("")}</div>
+      <p class="muted" style="margin:6px 0 0;font-size:12px">${pct ? "Type the % DV printed on the label; it's turned into amounts using the label's daily values." : "Use the amounts on the label. US labels often show % DV instead; switch above to type those."} Leave any blank and it's estimated like other foods.</p></details>
+    <div class="chips"><button type="button" class="btn primary" id="cfsave">${C.id ? "Save changes" : "Save food"}</button><button type="button" class="btn" id="cfsavelog">Save and log it</button>${C.id ? `<button type="button" class="linkbtn danger" id="cfdel">Delete food</button>` : ""}</div>`;
+}
+function bindCustom(D) {
+  const C = S.fs.custom;
+  main.querySelectorAll("[data-cf]").forEach(el => el.oninput = () => {
+    const k = el.dataset.cf; let val = el.value;
+    if (C.pct && CF_DV[k] && k !== "sug" && num(val) != null) val = String(Math.round(num(val) / 100 * CF_DV[k] * 100) / 100);
+    C.v[k] = val;
+    if (["cal", "p", "c", "f"].includes(k)) { const h = document.getElementById("cf-hint"); if (h) h.textContent = cfHint(C.v); }
+  });
+  main.querySelectorAll("[data-cfpct]").forEach(b => b.onclick = () => { C.pct = b.dataset.cfpct === "1"; C.open = true; render(); });
+  const det = document.getElementById("cf-vits"); if (det) det.ontoggle = () => { C.open = det.open; };
+  document.getElementById("cfback").onclick = () => { S.fs = { d: S.fs.d, q: S.fs.q || "", slot: S.fs.slot }; render(); };
+  document.getElementById("cfsave").onclick = () => saveCustom(D, false);
+  document.getElementById("cfsavelog").onclick = () => saveCustom(D, true);
+  const dl = document.getElementById("cfdel"); if (dl) dl.onclick = () => { if (dl.dataset.sure) deleteCustom(C.id); else { dl.dataset.sure = 1; dl.textContent = "Tap again to delete"; } };
+}
+async function saveCustom(D, logIt) {
+  const C = S.fs.custom, v = C.v, name = String(v.name || "").trim().slice(0, 80);
+  if (!name) { toast("Give the food a name."); document.getElementById("cf-name")?.focus(); return; }
+  const cal = num(v.cal) ?? cfMacroCal(v);
+  if (cal == null || cal < 0 || cal > 5000) { toast("Enter calories, or protein, carbs and fat."); document.getElementById("cf-cal")?.focus(); return; }
+  const serv = { cal: Math.round(cal), p: r1(v.p), c: r1(v.c), f: r1(v.f), txt: String(v.txt || "").trim().slice(0, 40) || "1 serving" };
+  if (num(v.g) > 0) serv.g = num(v.g);
+  [...MICROS, ...VITS].forEach(([k]) => { const x = num(v[k]); if (x != null && x >= 0) serv[k] = Math.round(x * 100) / 100; });
+  let id = C.id; if (!id) { id = "c-" + slug(name); let n = 2; while (S.foods[id] && !S.foods[id].gone) id = "c-" + slug(name) + "-" + n++; }
+  const prev = S.foods[id] || {};
+  const doc = { name, from: "custom", serv, uses: prev.gone ? 0 : prev.uses || 0, last: prev.gone ? today() : prev.last || today() };
+  const brand = String(v.brand || "").trim().slice(0, 60); if (brand) doc.brand = brand;
+  S.foods[id] = doc;
+  try { if (S.store) await S.store.doc("foods/" + id).set(doc); else { const o = local.read(); o.foods = S.foods; local.write(o); } } catch { toast("Couldn't save the food."); return; }
+  const it = { ...doc, id, lc: name.toLowerCase(), src: "mine" };
+  if (logIt) { S.fs = { d: S.fs.d, q: "", pick: it, unit: "serv", amt: 1, slot: S.fs.slot }; render(); document.getElementById("fs-amt")?.select(); toast(`Saved "${name}". Pick how much, then Add.`); return; }
+  S.fs = { d: S.fs.d, q: "", slot: S.fs.slot }; toast(`Saved "${name}". It's in your foods now.`); render();
+}
+async function deleteCustom(id) {
+  const v = S.foods[id]; if (!v) return;
+  // kept as a marker so another device's copy doesn't bring it back when accounts sync
+  S.foods[id] = { name: v.name, from: "custom", gone: 1, last: today() };
+  try { if (S.store) await S.store.doc("foods/" + id).set(S.foods[id]); else { const o = local.read(); o.foods = S.foods; local.write(o); } } catch {}
+  S.fs = { d: S.fs.d, q: "", slot: S.fs.slot }; toast(`Deleted "${v.name}".`); render();
 }
 function addFood(D) {
   const fs = S.fs, it = fs?.pick, pr = portion(it, fs?.amt, fs?.unit);
@@ -2299,6 +2389,7 @@ function presetItems() {
 function startBuild(name, parts) { S.fs = { d: S.fs.d, q: S.fs.q || "", build: { name, parts: parts.filter(Boolean), add: null, bq: "" } }; render(); }
 function customize(it) {
   if (it.from === "meal" && it.id && S.foods[it.id]) return editMeal(it.id);
+  if (it.from === "custom" && it.id && S.foods[it.id]) return startCustom(it.id);
   if (it.parts?.length) return startBuild(it.preset ? it.name : it.name, it.parts.map(partFrom));
   startBuild(`${it.name} (custom)`, [{ it, amt: S.fs.unit && it === S.fs.pick ? num(S.fs.amt) || 1 : 1, unit: S.fs.unit && it === S.fs.pick ? S.fs.unit : (it.serv ? "serv" : "g"), neg: false }]);
 }
@@ -5251,6 +5342,7 @@ function vFood() {
     <div class="chips">
       <button type="button" class="btn primary" id="fsopen">Search</button>
       <button type="button" class="btn" id="mmopen">My meals</button>
+      <button type="button" class="btn" id="cfopen">Custom food</button>
       <label class="btn" for="quickscan" data-quickscan>Scan barcode</label>
       ${S.sample && S.imgOK ? `<label class="btn" for="f-photo" style="display:inline-flex;align-items:center;gap:6px">Photo</label><input id="f-photo" type="file" accept="image/*" multiple hidden>` : ""}
       ${S.sample ? `<button type="button" class="btn" id="describe">Describe it</button>` : ""}
