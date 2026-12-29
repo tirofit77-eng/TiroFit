@@ -366,6 +366,10 @@ details.rmore { margin-top: 12px } details.rmore > summary { font-size: 14px; co
 .exb { gap: 8px; padding: 12px 14px } .exline { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px } .exname { display: grid; gap: 2px; min-width: 0 } .exname b { font-size: 16px; font-weight: 600; line-height: 1.3 }
 .exsub { font-size: 13.5px; color: var(--muted) } .excount { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 2px } .excount b { font: 700 15px var(--mono) }
 .excount .dots { display: inline-flex; gap: 4px } .excount .dots i { width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--muted); animation: none; opacity: 1 } .excount .dots i.on { background: var(--p-red); border-color: var(--p-red) }
+.wkmark { display: grid; gap: 4px; justify-items: start } .wkmark small { font-size: 13px }
+.wkdone { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--p-green) 14%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--p-green) 45%, transparent) }
+.wkdone > span:nth-child(2) { display: grid; gap: 2px; flex: 1; min-width: 0 } .wkdone b { font-size: 16px } .wkdone small { font-size: 13px; color: var(--muted) }
+.wkcheck { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--p-green); color: #fff; font-weight: 700; flex: none }
 .exb.isdone { opacity: .72 } .exb.isdone .excount b, .exb.isdone .exsub { color: var(--p-green) } .exb.isdone .excount .dots i.on { background: var(--p-green); border-color: var(--p-green) }
 .exbtns { display: flex; align-items: center; gap: 14px; flex-wrap: wrap } .exbtns .addset { padding: 7px 14px; font-size: 14px } .exbtns .linkbtn { font-size: 13.5px; color: var(--muted) }
 .decoder { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line) }
@@ -1682,12 +1686,20 @@ function workoutHtml(D, noChips) {
       ${rows.map(([s, i]) => { const v = e1rm(num(s.w), num(s.r)); const pr = v && best && v > best.e * 1.001; return `<div class="setrow"><input type="number" step="any" inputmode="decimal" data-set-i="${i}" data-sk="w" value="${esc(s.w ?? "")}" placeholder="${last ? esc(last.set.split("x")[0]) : "lb"}" aria-label="Weight"><span>×</span><input type="number" step="any" inputmode="numeric" data-set-i="${i}" data-sk="r" value="${esc(s.r ?? "")}" placeholder="reps" aria-label="Reps">${pr ? `<span class="pill good">PR</span>` : `<span></span>`}<button type="button" class="x" data-delset="${i}" aria-label="Remove set">×</button></div>`; }).join("")}
       <div class="exbtns">${isDone ? "" : `<button type="button" class="btn addset" data-addset="${esc(ex)}">+ Log set</button>`}${S.swap === ex ? "" : `<button type="button" class="linkbtn" data-swap="${esc(ex)}">Swap exercise</button>`}${isDone ? `<button type="button" class="linkbtn" data-addset="${esc(ex)}">Add another set</button>` : ""}</div></div>`;
   };
+  const nDone = sets.filter(s => num(s.w) != null && num(s.r) != null).length, hideEx = e.done && !S.doneOpen;
+  const doneBox = !showEx ? "" : e.done
+    ? `<div class="wkdone"><span class="wkcheck" aria-hidden="true">✓</span><span><b>Workout complete</b><small>${nDone ? `${nDone} set${nDone === 1 ? "" : "s"} logged. ` : ""}Counts toward your week.</small></span><button type="button" class="linkbtn" data-wkdone="0">Undo</button></div>
+      ${order.length ? `<button type="button" class="linkbtn" data-doneopen>${S.doneOpen ? "Hide exercises" : nDone ? "Show exercises" : "Log sets anyway"}</button>` : ""}`
+    : `<div class="wkmark"><button type="button" class="btn wkmarkbtn" data-wkdone="1">✓ Mark workout complete</button><small class="muted">Different machines or no time to log? This counts the day as done.</small></div>`;
   return `${noChips ? (showEx ? "" : `<p class="muted" style="margin:0;font-size:14px">Pick a session above, then log sets here.</p>`) : `<div class="field"><span class="label">Workout</span>${chips}</div>`}
-    ${showEx && !e.light && GS.rows.length ? ghostBoard(GS, D) : ""}
-    ${showEx ? `<div class="workout">${order.length ? order.map(block).join("") : `<p class="muted" style="margin:0;font-size:14px">${e.lift === "Other" ? "Add the exercises you did." : "This template has no exercises yet. Add them below, or set them up in Settings."}</p>`}
+    ${doneBox}
+    ${showEx && !hideEx && !e.light && GS.rows.length ? ghostBoard(GS, D) : ""}
+    ${showEx && !hideEx ? `<div class="workout">${order.length ? order.map(block).join("") : `<p class="muted" style="margin:0;font-size:14px">${e.lift === "Other" ? "Add the exercises you did." : "This template has no exercises yet. Add them below, or set them up in Settings."}</p>`}
       <div class="addex"><input id="f-newex" list="exlist" placeholder="Add an exercise" aria-label="Exercise name"><datalist id="exlist">${known.map(k => `<option value="${esc(k)}">`).join("")}</datalist><button type="button" class="btn" id="addex">Add</button></div></div>` : ""}`;
 }
 function bindWorkout(form, D) {
+  form.querySelectorAll("[data-wkdone]").forEach(b => b.onclick = () => { if (b.dataset.wkdone === "1") { D.e.done = true; S.doneOpen = false; toast(`${D.e.lift} marked complete`); } else delete D.e.done; render(); });
+  form.querySelectorAll("[data-doneopen]").forEach(b => b.onclick = () => { S.doneOpen = !S.doneOpen; render(); });
   form.querySelectorAll("[data-set-i]").forEach(inp => inp.oninput = () => { const s = D.e.sets[+inp.dataset.setI]; s[inp.dataset.sk] = num(inp.value); });
   form.querySelectorAll("[data-set-i]").forEach(inp => inp.onchange = () => { const st = D.e.sets[+inp.dataset.setI]; if (inp.dataset.sk === "r" && st && num(st.w) != null && num(st.r) != null && inp.defaultValue === "" && S.settings.restAuto !== false && D.d === today()) startRest(); render(); });
   form.querySelectorAll("[data-delset]").forEach(b => b.onclick = () => { D.e.sets.splice(+b.dataset.delset, 1); if (!D.e.sets.length) delete D.e.sets; render(); });
@@ -2021,9 +2033,9 @@ function vGains() {
   <button type="button" class="recline" data-go="today" style="--rc:${REC_COL(rcT.score)}"><b>${rcT.score}</b><span><em>Recovery · ${esc(rcT.label)}</em><small>${esc(rcT.headline)}</small></span><i aria-hidden="true">›</i></button>
   ${lightOffer(e, rcT)}
   ${cardioWeekCard(d, e)}
-  <section class="card view" style="gap:12px">${zh(1, F.lift ? "Workout" : "Cardio & steps", !F.lift ? "today" : e.lift ? `${nSets} set${nSets === 1 ? "" : "s"} logged` : "pick a session")}
+  <section class="card view" style="gap:12px">${zh(1, F.lift ? "Workout" : "Cardio & steps", !F.lift ? "today" : e.lift && e.done && e.lift !== "Rest" ? "complete" : e.lift ? `${nSets} set${nSets === 1 ? "" : "s"} logged` : "pick a session")}
     ${!F.lift ? "" : e.lift && !S.pickLift ? `<div class="liftpick"><b>${esc(e.lift)}</b><button type="button" class="linkbtn" id="changelift">Change</button></div>` : `<div class="chips" data-chips="lift">${liftChoices().map(o => `<button type="button" class="chip" data-val="${esc(o)}" aria-pressed="${e.lift === o}">${esc(o)}</button>`).join("")}</div>`}
-    ${F.lift ? workoutHtml(D, true) + restLine() : ""}
+    ${F.lift ? workoutHtml(D, true) + (e.done && !S.doneOpen && e.lift !== "Rest" ? "" : restLine()) : ""}
     ${true ? `<div class="grid2">${F.steps ? `<div class="field"><label for="f-steps">Steps</label><input id="f-steps" data-k="steps" type="number" inputmode="numeric" step="any" value="${esc(e.steps ?? "")}" placeholder="10000"></div>` : ""}${true ? `<div class="field"><label for="f-cardio">${CTYPES[S.settings.cardioType || "incline"][0]}${typeof cKind() === "number" ? " (min)" : `<span class="cusw">${["min", "mi"].map(u => `<button type="button" data-cunit2="${u}" aria-pressed="${cUnit() === u}">${u}</button>`).join("")}</span>`}</label><input id="f-cardio" data-k="${cKey()}" type="number" inputmode="decimal" step="any" value="${esc(e[cKey()] ?? "")}" placeholder="${CU() ? "0.75" : "20"}"></div>` : ""}</div>` : ""}
     ${xcHtml(e)}
     <div class="savebar"><span class="msg" id="savemsg">${S.entries[d] ? "Saved. Changes save as you go." : "Changes save as you go."}</span></div></section>
@@ -3432,7 +3444,7 @@ function coachContext() {
   tryit("this_week", () => { const w = weekPlan(compute()); return { eat_today: w.todayTarget, eaten_so_far: w.weekEaten, week_budget: w.weekBudget, steps: w.stepsSum, cardio: w.cardioSum }; });
   tryit("recovery_today", () => { const rc = recovery(T, S.entries[T] || {}); return { score: rc.score, label: rc.label, headline: rc.headline, training_days_in_a_row: rc.run, upper_days_since: rc.upper.days, lower_days_since: rc.lower.days, drinks_yesterday: rc.yAlc }; });
   tryit("last_21_days", () => Object.keys(S.entries).sort().slice(-21).map(d => { const e = S.entries[d], dv = derive(e); const sets = Array.isArray(e.sets) ? e.sets.filter(x => num(x.w) != null && num(x.r) != null) : [];
-    return { d, w: e.w ?? null, cal: dv.cal ?? null, p: dv.p ?? null, c: dv.c ?? null, f: dv.f ?? null, drinks: dv.alcN || 0, sleep: e.sleep ?? null, feel_1to5: e.rec ?? null, bloated: e.bloat === "Y" || null, less_reliable_weigh_in: (() => { try { return wRely(d, e)?.low || null; } catch { return null; } })(), steps: e.steps ?? null, cardio: e[cKey()] ?? null, other_cardio: Array.isArray(e.xc) && e.xc.length ? e.xc.map(x => `${ACT[x.a]?.[0] || x.a} ${x.min} min (${x.cal} cal)`) : null, workout: e.lift ?? null, sets: sets.length || null, top_sets: sets.slice(0, 6).map(x => `${x.ex || ""} ${x.w}x${x.r}`.trim()), notes: e.notes || null }; }));
+    return { d, w: e.w ?? null, cal: dv.cal ?? null, p: dv.p ?? null, c: dv.c ?? null, f: dv.f ?? null, drinks: dv.alcN || 0, sleep: e.sleep ?? null, feel_1to5: e.rec ?? null, bloated: e.bloat === "Y" || null, less_reliable_weigh_in: (() => { try { return wRely(d, e)?.low || null; } catch { return null; } })(), steps: e.steps ?? null, cardio: e[cKey()] ?? null, other_cardio: Array.isArray(e.xc) && e.xc.length ? e.xc.map(x => `${ACT[x.a]?.[0] || x.a} ${x.min} min (${x.cal} cal)`) : null, workout: e.lift ?? null, marked_complete: e.done ? true : null, sets: sets.length || null, top_sets: sets.slice(0, 6).map(x => `${x.ex || ""} ${x.w}x${x.r}`.trim()), notes: e.notes || null }; }));
   tryit("planned_big_nights", () => { const p = (S.settings.plans || []).filter(x => x.d >= T); return p.length ? p.map(x => ({ date: x.d, label: x.label, extra_cal: x.extra })) : null; });
   tryit("scale_today", () => { const x = decode(T, S.entries[T] || {}); return x && !x.none ? { change_lb: x.delta, since: x.pd, reasons: x.F.map(f => `${f.key} ${f.lb > 0 ? "+" : ""}${f.lb} lb`), answers_about_yesterday: (S.entries[T] || {}).dq || null } : null; });
   tryit("split", () => templates().map(t => ({ day: t.name, exercises: t.ex.map(x => parseEx(x).name) })));
@@ -4418,7 +4430,7 @@ function vToday() {
     ${S.settings.weighOff ? "" : `<div id="decoder">${decoderHtml(d, e)}</div>`}
     </div></section>` : ""}
   ${S.tile === "recovery" ? `<section class="card rec tilebody" aria-label="Recovery">${zh(Z(), "Recovery", "readiness")}<div id="recbox">${recBody(recovery(d, e))}</div>
-    ${F.lift ? `<div class="chips" style="margin-top:14px;align-items:center"><span class="muted" style="font-size:14px">${e.lift ? `Training: <b style="color:var(--fg)">${esc(e.lift)}</b>` : "No session logged yet"}</span><button type="button" class="btn" data-go="gains">${e.lift ? "Open workout" : "Log workout"}</button></div>` : ""}</section>` : ""}
+    ${F.lift ? `<div class="chips" style="margin-top:14px;align-items:center"><span class="muted" style="font-size:14px">${e.lift ? `Training: <b style="color:var(--fg)">${esc(e.lift)}</b>${e.done && e.lift !== "Rest" ? ` <span class="pill good">✓ Complete</span>` : ""}` : "No session logged yet"}</span><button type="button" class="btn" data-go="gains">${e.lift ? "Open workout" : "Log workout"}</button></div>` : ""}</section>` : ""}
   ${S.tile === "food" ? `<section class="card view tilebody" style="gap:12px">${zh(Z(), "Fuel", `${f0(dv.food ?? 0)} cal`)}
     ${meals.length ? `<ul class="fuelsum">${slotGroups(meals).filter(([, , l]) => l.length).map(([, lab, l]) => { const t = { cal: 0, p: 0, c: 0, f: 0 }; l.forEach(([mm]) => { for (const x in t) t[x] += num(mm[x]) || 0; }); return `<li><span>${lab} <small class="muted">${l.length} item${l.length === 1 ? "" : "s"}</small></span><span>${f0(t.cal)} cal · ${f0(t.p)}p ${f0(t.c)}c ${f0(t.f)}f</span></li>`; }).join("")}</ul>` : `<p class="muted" style="margin:0;font-size:14px">Nothing logged yet${isT ? " today" : ""}.</p>`}
     <div class="chips"><button type="button" class="btn primary" data-go="food">Log food</button><button type="button" class="btn" data-gomeals>My meals</button><label class="btn" for="quickscan" data-quickscan>Scan barcode</label></div>
@@ -4649,7 +4661,7 @@ function wkDetail(W, k, i) {
   const parts = [];
   if (x.tab === "food") { if (dv?.cal == null || dv.cal <= 0) return `${day}: nothing logged. That's okay, a rough log counts too.`; parts.push(`${f0(dv.cal)} cal`); if (dv.p != null) parts.push(`${f0(dv.p)}p · ${f0(dv.c || 0)}c · ${f0(dv.f || 0)}f`); if (dv.alcN) parts.push(`${f1n(dv.alcN)} drink${dv.alcN === 1 ? "" : "s"}`); const dd = dv.cal - W.tgt; parts.push(Math.abs(dd) <= Math.max(150, W.tgt * 0.06) ? "right around goal" : dd > 0 ? `${f0(dd)} over` : d === W.T ? `${f0(-dd)} left today` : `${f0(-dd)} under`); }
   else if (x.tab === "train") {
-    if (wkLift(e)) parts.push(e.lift && e.lift !== "Rest" ? esc(e.lift) : "Lifted");
+    if (wkLift(e)) parts.push((e.lift && e.lift !== "Rest" ? esc(e.lift) : "Lifted") + (e.done ? " ✓ complete" : ""));
     const mn = cMain(e); if (mn > 0) parts.push(`${wkFmt("cardio", mn)} ${cUnit()} ${cName().toLowerCase()}`);
     (Array.isArray(e.xc) ? e.xc : []).forEach(y => parts.push(`${ACT[y.a]?.[0] || y.a} ${f0(y.min)} min (${f0(y.cal)} cal)`));
     if (!parts.length) return `${day}: rest day. Rest is part of the plan.`;
